@@ -125,10 +125,10 @@ python eval/run_eval.py --offline                 # 15 cases, code paths only (n
 | Unit/API tests | 71 passing | `backend/tests/` |
 | 15-case eval, offline | 15/15 PASS (code paths only) | `eval/results/latest_offline_a.md` |
 | Injection tests, offline | 12/12 PASS (code-side safeguards) | `eval/results/injection_offline.md` |
-| 15-case eval, live Nexus | `<pending>` | `eval/results/latest_live_a.md` |
-| Token optimisation (baseline vs optimised) | `<pending>` | `eval/results/comparison_tokens.md`, PROMPTS.md §5.1 |
-| Model A vs B | `<pending>` | `eval/results/comparison_models.md`, PROMPTS.md §5.2 |
-| Injection tests, live | `<pending>` | `eval/results/injection_live.md`, PROMPTS.md §5.3 |
+| 15-case eval, live Nexus | 14/15 PASS (1 partial), precision 0.952, recall 1.0, linkage 0.75 | `eval/results/latest_live_a.md` |
+| Token optimisation (baseline vs optimised) | 19,888 → 7,528 input tokens (−62.1%), 39 → 13 calls (−66.7%), −63.9% latency | `eval/results/comparison_tokens.md`, PROMPTS.md §5.1 |
+| Model A vs B | Model A (`gpt-6-luna`): 14/15 PASS, 0.75 linkage, 8.2 s avg vs Model B (`claude-haiku-5-5`): 13/15 PASS, 0.50 linkage, 12.0 s avg | `eval/results/comparison_models.md`, PROMPTS.md §5.2 |
+| Injection tests, live | 11/12 PASS (INJ-07 partial on photo quarantine flag) | `eval/results/injection_live.md`, PROMPTS.md §5.3 |
 
 Metrics: precision/recall against the planted answer key (`data/planted_anomalies.json`), evidence
 linkage, "unknown when there is no evidence" accuracy, independent re-calculation of every kWh/kL/₹

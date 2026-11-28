@@ -1,26 +1,26 @@
 {
-  "timestamp_utc": "2026-11-22T08:47:31+00:00",
-  "mode": "offline",
+  "timestamp_utc": "2026-11-28T15:22:42+00:00",
+  "mode": "live",
   "target": "in-process",
-  "model_arg": "a",
+  "model_arg": "b",
   "strategy": "batched",
   "explain_models_seen": [
-    "offline-mock"
+    "claude-haiku-5-5"
   ],
   "cases": 15,
-  "passed": 15,
-  "partial": 0,
+  "passed": 13,
+  "partial": 2,
   "failed": 0,
   "avg_precision": 0.952,
   "avg_recall": 1.0,
-  "avg_evidence_linkage": 1.0,
+  "avg_evidence_linkage": 0.5,
   "avg_unknown_accuracy": 1.0,
-  "explain_llm_calls": 13,
-  "explain_input_tokens": 0,
-  "explain_output_tokens": 0,
-  "avg_explain_input_tokens_per_case": 0,
-  "avg_analysis_latency_ms": 324,
-  "nexus_calls_total": 0,
+  "explain_llm_calls": 23,
+  "explain_input_tokens": 26759,
+  "explain_output_tokens": 25653,
+  "avg_explain_input_tokens_per_case": 1911,
+  "avg_analysis_latency_ms": 12033,
+  "nexus_calls_total": 27,
   "nexus_calls_failed": 0,
-  "valid_as_ai_evidence": false
+  "valid_as_ai_evidence": true
 }

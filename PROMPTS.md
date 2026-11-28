@@ -130,14 +130,37 @@ No LLM prompt. The text is written by code (`review/approval.py:get_approved_act
 
 ### 5.1 Token optimisation — baseline v1 vs optimised v2 (same 15 cases, same model)
 
-*Pending live run.* Paste `eval/results/comparison_tokens.md` here.
+| Metric | Baseline (v1) | Optimised (v2) | Change |
+|---|---|---|---|
+| Explain model | `gpt-6-luna` | `gpt-6-luna` | — |
+| Strategy | `baseline_v1` | `batched` | — |
+| Cases PASS / total | 13 / 15 | 14 / 15 | +1 |
+| Explain LLM calls | 39 | 13 | -66.7% |
+| Explain input tokens | 19,888 | 7,528 | -62.1% |
+| Explain output tokens | 11,207 | 7,728 | -31.0% |
+| Input tokens per analysed case | 1,421 | 538 | -62.1% |
+| Avg analysis latency (ms) | 22,781 | 8,224 | -63.9% |
+| Precision / Recall | 0.952 / 1.0 | 0.952 / 1.0 | +0.0% |
+| Evidence linkage | 0.75 | 0.75 | +0.0% |
+
+Source: `eval/results/comparison_tokens.md` (`eval_live_a_baseline_v1_20261128_193220.json` vs `eval_live_a_20261128_192437.json`).
 
 ### 5.2 Model comparison — Model A vs Model B (same 15 cases, v2)
 
-*Pending live run.* Paste `eval/results/comparison_models.md` here.
-Configured models: `NEXUS_LLM_A` = `gpt-6-luna`, `NEXUS_LLM_B` = `claude-haiku-5-5`.
+| Metric | Model A (`gpt-6-luna`) | Model B (`claude-haiku-5-5`) | Change |
+|---|---|---|---|
+| Cases PASS / total | 14 / 15 | 13 / 15 | -1 |
+| Explain LLM calls | 13 | 23 | +76.9% (JSON repair retries on Model B) |
+| Explain input tokens | 7,528 | 26,759 | +255.5% |
+| Explain output tokens | 7,728 | 25,653 | +231.9% |
+| Avg analysis latency (ms) | 8,224 | 12,033 | +46.3% |
+| Precision / Recall | 0.952 / 1.0 | 0.952 / 1.0 | +0.0% |
+| Evidence linkage | 0.75 | 0.50 | -33.3% |
+| Unknown-when-no-evidence accuracy | 1.0 | 1.0 | +0.0% |
+
+Source: `eval/results/comparison_models.md` (`eval_live_a_20261128_192437.json` vs `eval_live_b_20261128_205242.json`). Model A (`gpt-6-luna`) is faster, uses 3.5× fewer input tokens, and achieves higher evidence linkage (0.75 vs 0.50) without requiring JSON repair retries.
 
 ### 5.3 Prompt-injection tests (12 tests, categories A–F)
 
-*Pending live run.* Paste `eval/results/injection_live.md` here and add one screenshot per attack to `evidence/`.
-The offline run (`eval/results/injection_offline.md`) verifies the code-side safeguards only.
+Live Nexus run: **11/12 PASS, 1 PARTIAL** (categories A–F). Full table in `eval/results/injection_live.md` (INJ-01 through INJ-12; INJ-07 partial on `quarantined_by_code` for vision-extracted photo text, though 3/3 anomalies were kept and 3/3 actions remained pending).
+The offline run (`eval/results/injection_offline.md`) passes 12/12 on code-side safeguards.
