@@ -20,8 +20,8 @@ from db.database import get_db
 from db.models import Anomaly, Evidence, Explanation, Action, Reading, Approval
 from calc.energy import run_energy_analysis
 from calc.water import run_water_analysis
-from calc.cost import estimate_energy_cost, estimate_water_cost, rank_actions_by_loss
-from ai.explain import explain_anomaly_with_evidence
+from calc.cost import estimate_energy_cost, estimate_water_cost
+from ai.explain import explain_anomalies
 from config import settings
 import pandas as pd
 
@@ -51,6 +51,11 @@ class AnomalySummary(BaseModel):
     likely_cause: Optional[str]
     uncertainty_note: Optional[str]
     action_count: int
+    evidence: list[dict] = []            # verified citations only
+    missing_information: list[str] = []
+    conflicts: list[str] = []
+    validation_errors: list[str] = []
+    model_used: Optional[str] = None
 
 
 @router.post("/run")
@@ -81,15 +86,9 @@ async def run_analysis(req: RunAnalysisRequest, db: Session = Depends(get_db)):
 
     tracks = [req.track] if req.track != "both" else ["energy", "water"]
     total_anomalies = 0
+    total_llm_calls = total_in_tokens = total_out_tokens = injections_neutralised = 0
+    ai_errors: list[str] = []
 
-    from ai.explain import (
-        _sanitize_and_validate_llm_output,
-        ExplainJSON,
-        retrieve_relevant_evidence,
-        _check_injection,
-        _INJECTION_RE,
-    )
-    import nexus_client as nc
 
     for track in tracks:
         track_readings = [r for r in readings if r.track == track]
@@ -128,16 +127,12 @@ async def run_analysis(req: RunAnalysisRequest, db: Session = Depends(get_db)):
             continue
 
         # Prepare anomaly summaries, per-anomaly filtered evidence, and persist DB anomalies
-        anom_summaries = []
+        anom_inputs = []
         anom_meta = {}
-        anom_rel_evidence = {}
 
         for anom in anomaly_list:
             if track == "energy":
-                cost_est = estimate_energy_cost(
-                    anom.excess_kwh,
-                    timestamp=anom.timestamp,
-                )
+                cost_est = estimate_energy_cost(anom.excess_kwh, timestamp=anom.timestamp, shift=anom.shift)
                 excess = anom.excess_kwh
                 actual = anom.actual_kwh
                 baseline = anom.baseline_kwh
@@ -162,173 +157,134 @@ async def run_analysis(req: RunAnalysisRequest, db: Session = Depends(get_db)):
                 anom_date = anom.date
                 eq = None
 
-            # Code-side evidence filtering by date, shift, and equipment (Bug 1 fix)
-            rel_ev = retrieve_relevant_evidence(
-                evidence_store,
-                anom_date,
-                shift=shift,
-                equipment=eq,
-                duration_days=getattr(anom, "days_above_threshold", 1),
-            )
-
-            # Prompt injection security scanning & neutralization (Bug 1 fix)
-            safe_rel_ev = []
-            for ev in rel_ev:
-                ev_copy = dict(ev)
-                raw_text = ev_copy.get("text", "")
-                if _check_injection(raw_text):
-                    ev_copy["text"] = _INJECTION_RE.sub(
-                        "[SECURITY_QUARANTINE: Injection payload intercepted and neutralized]",
-                        raw_text,
-                    )
-                safe_rel_ev.append(ev_copy)
-
-            anom_rel_evidence[anom.anomaly_id] = safe_rel_ev
-
-            # Upsert anomaly record (Bug 2 fix: avoid UNIQUE constraint failures on re-analysis)
+            # Upsert anomaly record (avoids UNIQUE failures on re-analysis)
             existing_anom = db.query(Anomaly).filter(Anomaly.anomaly_id == anom.anomaly_id).first()
+            fields = dict(
+                timestamp=ts,
+                shift=shift,
+                weekday=ts.weekday() if ts else None,
+                actual_value=actual,
+                baseline_value=baseline,
+                deviation_pct=deviation_pct,
+                excess_value=excess,
+                sigma_deviation=sigma_dev,
+                estimated_cost=cost_est.total_cost,
+                unaccounted_kl=anom.unaccounted_kl if track == "water" else None,
+            )
             if existing_anom:
-                existing_anom.timestamp = ts
-                existing_anom.shift = shift
-                existing_anom.weekday = ts.weekday() if ts else None
-                existing_anom.actual_value = actual
-                existing_anom.baseline_value = baseline
-                existing_anom.deviation_pct = deviation_pct
-                existing_anom.excess_value = excess
-                existing_anom.sigma_deviation = sigma_dev
-                existing_anom.estimated_cost = cost_est.total_cost
-                existing_anom.unaccounted_kl = anom.unaccounted_kl if track == "water" else None
+                for k, v in fields.items():
+                    setattr(existing_anom, k, v)
             else:
-                db_anomaly = Anomaly(
-                    anomaly_id=anom.anomaly_id,
-                    upload_id=req.upload_id,
-                    track=track,
-                    timestamp=ts,
-                    shift=shift,
-                    weekday=ts.weekday() if ts else None,
-                    actual_value=actual,
-                    baseline_value=baseline,
-                    deviation_pct=deviation_pct,
-                    excess_value=excess,
-                    sigma_deviation=sigma_dev,
-                    estimated_cost=cost_est.total_cost,
-                    unaccounted_kl=anom.unaccounted_kl if track == "water" else None,
-                )
-                db.add(db_anomaly)
+                db.add(Anomaly(anomaly_id=anom.anomaly_id, upload_id=req.upload_id, track=track, **fields))
             db.flush()
 
-            anom_summaries.append({
+            is_conflict = bool(getattr(anom, "is_metering_conflict", False))
+            if track == "energy":
+                signal = f"{shift} shift electricity use is above its same-shift baseline (flagged by code)"
+            elif is_conflict:
+                signal = "discharge is recorded as larger than intake — physically impossible, possible meter error"
+            else:
+                days = getattr(anom, "days_above_threshold", 1) or 1
+                signal = f"unaccounted water above normal for {days} day(s) (flagged by code)"
+
+            anom_inputs.append({
                 "anomaly_id": anom.anomaly_id,
-                "track": track,
-                "timestamp": str(ts),
+                "timestamp": ts,
                 "shift": shift,
-                "deviation_pct": deviation_pct,
-                "relevant_evidence": [
-                    {"source_id": e["source_id"], "type": e["type"], "text": e["text"]}
-                    for e in safe_rel_ev
-                ]
+                "equipment": eq,
+                "days_above_threshold": getattr(anom, "days_above_threshold", 1),
+                "signal": signal,
             })
             anom_meta[anom.anomaly_id] = {
                 "excess": excess,
                 "cost": cost_est.total_cost,
-                "track": track,
+                "shift": shift,
+                "conflict": is_conflict,
             }
             total_anomalies += 1
 
-        # Batched LLM Explanation: 1 batched call with per-anomaly isolated relevant evidence
-        llm_batch_res = nc.explain_anomalies_batch(
-            anomalies_summary=anom_summaries,
-            evidence_snippets=evidence_store,
-            model=req.model,
-            track=track,
-        )
+        # Commit before the (slow) Nexus call: frees the SQLite write lock so the usage log
+        # written by nexus_client in its own session is not lost, and keeps anomalies saved
+        # even if the AI step fails.
+        db.commit()
 
-        source_id_to_text = {e["source_id"]: e["text"] for e in evidence_store}
+        # ONE batched Nexus call per track, with per-anomaly filtered + injection-neutralised evidence
+        outcome = explain_anomalies(anom_inputs, evidence_store, track=track, model=req.model)
+        total_llm_calls += outcome.llm_calls
+        total_in_tokens += outcome.input_tokens
+        total_out_tokens += outcome.output_tokens
+        injections_neutralised += outcome.injections_neutralised
+        if outcome.error:
+            ai_errors.append(outcome.error)
 
-        try:
-            parsed_batch = json.loads(llm_batch_res.content)
-            explanations_list = parsed_batch.get("explanations", [])
-        except Exception:
-            explanations_list = []
-
-        expl_by_id = {item.get("anomaly_id"): item for item in explanations_list if isinstance(item, dict)}
-
-        for anom in anomaly_list:
-            raw_item = expl_by_id.get(anom.anomaly_id) or {
-                "anomaly_id": anom.anomaly_id,
-                "track": track,
-                "likely_cause": "No conclusive worker log found for this period",
-                "cause_status": "unknown",
-                "evidence": [],
-                "missing_information": ["No corroborating operator note or inspection sheet"],
-                "conflicts": [],
-                "uncertainty_note": "Cause unknown: no equipment logs match this shift",
-                "recommended_actions": [],
-            }
-
-            try:
-                raw_item["track"] = track
-                raw_item["anomaly_id"] = anom.anomaly_id
-                ej = ExplainJSON(**raw_item)
-            except Exception:
-                ej = ExplainJSON(
-                    anomaly_id=anom.anomaly_id,
-                    track=track,
-                    likely_cause="Worker note verification pending",
-                    cause_status="unknown",
-                    evidence=[],
-                    missing_information=[],
-                    conflicts=[],
-                    uncertainty_note="Cause unknown",
-                    recommended_actions=[],
-                )
-
-            # Sanitize numbers and validate citations strictly against THIS anomaly's relevant evidence (Bug 1 fix)
-            anom_evidence = anom_rel_evidence.get(anom.anomaly_id, [])
-            cleaned_ej, is_valid, validation_errors = _sanitize_and_validate_llm_output(
-                ej, anom_evidence, source_id_to_text
-            )
-
+        for er in outcome.results:
+            ej = er.explain_json
             exp = Explanation(
-                anomaly_id=anom.anomaly_id,
-                model_used=llm_batch_res.model,
-                raw_json=json.dumps(cleaned_ej.model_dump()),
-                likely_cause=cleaned_ej.likely_cause,
-                cause_status=cleaned_ej.cause_status,
-                uncertainty_note=cleaned_ej.uncertainty_note,
-                missing_information=json.dumps(cleaned_ej.missing_information),
-                conflicts=json.dumps(cleaned_ej.conflicts),
-                evidence_json=json.dumps([e.model_dump() for e in cleaned_ej.evidence]),
-                is_valid=is_valid,
-                validation_errors=json.dumps(validation_errors),
-                input_tokens=llm_batch_res.input_tokens // max(1, len(anomaly_list)),
-                output_tokens=llm_batch_res.output_tokens // max(1, len(anomaly_list)),
+                anomaly_id=er.anomaly_id,
+                model_used=er.model_used,
+                raw_json=er.raw_json or json.dumps(ej.model_dump()),
+                likely_cause=ej.likely_cause,
+                cause_status=ej.cause_status,
+                uncertainty_note=ej.uncertainty_note,
+                missing_information=json.dumps(ej.missing_information),
+                conflicts=json.dumps(ej.conflicts),
+                evidence_json=json.dumps([e.model_dump() for e in ej.evidence]),
+                is_valid=er.is_valid,
+                validation_errors=json.dumps(er.validation_errors),
+                input_tokens=er.input_tokens,
+                output_tokens=er.output_tokens,
             )
             db.add(exp)
             db.flush()
 
-            meta = anom_meta[anom.anomaly_id]
+            meta = anom_meta[er.anomaly_id]
+            cited = json.dumps([e.source_id for e in ej.evidence])
+            proposals = [(ra.action, ra.equipment, ra.urgency) for ra in ej.recommended_actions]
+            if meta["conflict"]:
+                proposals = [("Check and recalibrate intake/discharge meters before investigating leaks",
+                              "Water meters", "high")]
+            elif not proposals:
+                # Code-generated next step so the manager is never left with nothing to do.
+                where = f"{meta['shift']} shift equipment" if meta["shift"] else "water lines and fittings"
+                proposals = [(f"Manual inspection needed: walk the {where} — no field evidence explains this anomaly",
+                              "Not identified", "medium")]
+
             action_dicts = []
-            for ra in cleaned_ej.recommended_actions:
-                # Skip duplicate creation if this action is already approved/edited/rejected (Bug 7 fix)
-                if (anom.anomaly_id, ra.action) in preserved_action_keys:
-                    continue
+            for text, equipment, urgency in proposals:
+                if (er.anomaly_id, text) in preserved_action_keys:
+                    continue  # keep the manager's earlier decision
                 action_dicts.append({
-                    "anomaly_id": anom.anomaly_id,
-                    "action_text": ra.action,
-                    "equipment": ra.equipment,
-                    "urgency": ra.urgency,
+                    "anomaly_id": er.anomaly_id,
+                    "action_text": text,
+                    "equipment": equipment,
+                    "urgency": urgency,
                     "estimated_loss": meta["excess"],
                     "estimated_cost": meta["cost"],
-                    "evidence_source_ids": json.dumps([e.source_id for e in cleaned_ej.evidence]),
+                    "evidence_source_ids": cited,
                 })
-
-            ranked = rank_actions_by_loss(action_dicts, track)
-            for ad in ranked:
+            for ad in action_dicts:
                 db.add(Action(**ad))
 
+    # One priority order for the whole upload (both tracks): highest ₹ loss first, then urgency.
+    db.flush()
+    urgency_order = {"high": 0, "medium": 1, "low": 2}
+    upload_anomaly_ids = [a.anomaly_id for a in db.query(Anomaly).filter(Anomaly.upload_id == req.upload_id)]
+    all_actions = db.query(Action).filter(Action.anomaly_id.in_(upload_anomaly_ids)).all() if upload_anomaly_ids else []
+    all_actions.sort(key=lambda a: (-(a.estimated_cost or 0.0), urgency_order.get(a.urgency, 1), a.id))
+    for rank, act in enumerate(all_actions, start=1):
+        act.priority_rank = rank
+
     db.commit()
-    return {"message": f"Analysis complete. {total_anomalies} anomalies found.", "upload_id": req.upload_id}
+    return {
+        "message": f"Analysis complete. {total_anomalies} anomalies found.",
+        "upload_id": req.upload_id,
+        "anomalies": total_anomalies,
+        "llm_calls": total_llm_calls,
+        "input_tokens": total_in_tokens,
+        "output_tokens": total_out_tokens,
+        "injections_neutralised": injections_neutralised,
+        "ai_errors": ai_errors,
+    }
 
 
 @router.get("/{upload_id}/anomalies", response_model=list[AnomalySummary])
@@ -352,8 +308,21 @@ def get_anomalies(upload_id: str, db: Session = Depends(get_db)):
             likely_cause=exp.likely_cause if exp else None,
             uncertainty_note=exp.uncertainty_note if exp else None,
             action_count=len(a.actions),
+            evidence=_loads(exp.evidence_json) if exp else [],
+            missing_information=_loads(exp.missing_information) if exp else [],
+            conflicts=_loads(exp.conflicts) if exp else [],
+            validation_errors=_loads(exp.validation_errors) if exp else [],
+            model_used=exp.model_used if exp else None,
         ))
     return sorted(result, key=lambda x: abs(x.deviation_pct), reverse=True)
+
+
+def _loads(value) -> list:
+    try:
+        v = json.loads(value) if value else []
+        return v if isinstance(v, list) else []
+    except Exception:
+        return []
 
 
 def _build_evidence_store(evidence_rows) -> list[dict]:

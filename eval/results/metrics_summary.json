@@ -1,11 +1,26 @@
 {
-  "timestamp": "2026-11-07T07:56:43.050509",
-  "total_cases": 15,
+  "timestamp_utc": "2026-11-22T08:47:31+00:00",
+  "mode": "offline",
+  "target": "in-process",
+  "model_arg": "a",
+  "strategy": "batched",
+  "explain_models_seen": [
+    "offline-mock"
+  ],
+  "cases": 15,
   "passed": 15,
   "partial": 0,
   "failed": 0,
-  "pass_rate": 1.0,
-  "avg_precision": 0.511,
+  "avg_precision": 0.952,
   "avg_recall": 1.0,
-  "avg_linkage": 0.111
+  "avg_evidence_linkage": 1.0,
+  "avg_unknown_accuracy": 1.0,
+  "explain_llm_calls": 13,
+  "explain_input_tokens": 0,
+  "explain_output_tokens": 0,
+  "avg_explain_input_tokens_per_case": 0,
+  "avg_analysis_latency_ms": 324,
+  "nexus_calls_total": 0,
+  "nexus_calls_failed": 0,
+  "valid_as_ai_evidence": false
 }

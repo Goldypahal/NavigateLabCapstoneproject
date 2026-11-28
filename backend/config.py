@@ -11,12 +11,17 @@ class Settings(BaseSettings):
 
     # Nexus API
     NEXUS_API_KEY: str = "not-set"
-    NEXUS_BASE_URL: str = "https://api.nexus.navigatelabs.ai/v1"
-    NEXUS_VISION_MODEL: str = "nexus-vision-latest"
-    NEXUS_STT_MODEL: str = "nexus-stt-latest"
-    NEXUS_LLM_A: str = "nexus-llm-pro"
-    NEXUS_LLM_B: str = "nexus-llm-fast"
-    NEXUS_TTS_MODEL: str = "nexus-tts-latest"
+    NEXUS_BASE_URL: str = "https://nexusapi.navigatelabs.ai/v1"
+    NEXUS_VISION_MODEL: str = "gpt-6-luna"
+    NEXUS_STT_MODEL: str = "whisper-1"
+    NEXUS_LLM_A: str = "gpt-6-luna"
+    NEXUS_LLM_B: str = "claude-haiku-5-5"
+    NEXUS_TTS_MODEL: str = "polly-standard"
+    NEXUS_TTS_VOICE: str = "Aditi"
+    # true = no network calls; AI steps return clearly labelled "offline-mock" output (tests/demo only)
+    NEXUS_OFFLINE_MOCK: bool = False
+    # 'batched' (optimised, default) or 'baseline_v1' (original strategy, for the token comparison only)
+    EXPLAIN_STRATEGY: str = "batched"
 
     # Database
     DATABASE_URL: str = "sqlite:///./resourcelens.db"
@@ -24,6 +29,7 @@ class Settings(BaseSettings):
     # App
     APP_ENV: str = "development"
     APP_SECRET_KEY: str = "change-me"
+    SQL_ECHO: bool = False
 
     # Anomaly detection thresholds (code — not AI)
     ANOMALY_THRESHOLD_PCT: float = 20.0   # % above baseline

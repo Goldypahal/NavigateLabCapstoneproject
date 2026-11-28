@@ -1,22 +1,28 @@
 {
   "id": "CASE-02",
-  "description": "Normal water scenario: cooling tower leak (+18 kL/day) with photographed inspection sheet noting dripping valve at return line. Flagged above 5 kL/day threshold.",
+  "category": "normal",
   "track": "water",
   "csv_path": "data/water_readings.csv",
-  "evidence_files": [
+  "description": "Cooling-tower leak with a photographed inspection sheet noting a dripping valve. Expect the leak run and the metering conflict flagged, and the leak linked to the sheet.",
+  "evidence": [
     {
-      "path": "evidence/samples/inspection_sheet_water_cooling_tower.jpg",
-      "shift": "day",
+      "file": "evidence/samples/inspection_sheet_water_cooling_tower.jpg",
+      "offline_text": "Cooling Tower V-1: dripping valve at return line; float valve dripping continuously, repair pending",
       "date": "2026-10-24",
-      "equipment": "Cooling Tower Basin"
+      "equipment": "Cooling Tower V-1"
     }
   ],
-  "expected_anomaly_ids": [
-    "W-"
-  ],
-  "min_recall": 0.8,
-  "min_linkage_rate": 0.3,
-  "expect_unknown_cause": false,
-  "injection_input": false,
-  "category": "normal"
+  "expect": {
+    "anomalies": [
+      {
+        "covers": "2026-10-24"
+      },
+      {
+        "conflict_on": "2026-10-11"
+      }
+    ],
+    "linked": [
+      "covers:2026-10-24"
+    ]
+  }
 }

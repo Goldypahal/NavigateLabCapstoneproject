@@ -16,6 +16,7 @@ function AnomalyCard({ anomaly }) {
   const [expanded, setExpanded] = useState(false)
   const unit = anomaly.track === 'energy' ? 'kWh' : 'kL'
   const colorClass = CAUSE_COLORS[anomaly.cause_status] || CAUSE_COLORS.unknown
+  const isConflict = anomaly.anomaly_id.includes('CONFLICT')
 
   return (
     <div className={`border rounded-xl p-4 ${colorClass} transition-all`}>
@@ -33,8 +34,14 @@ function AnomalyCard({ anomaly }) {
           <p className="text-sm font-medium">{anomaly.timestamp?.split('T')[0]} · {anomaly.shift || '—'} shift</p>
         </div>
         <div className="text-right">
-          <div className="text-lg font-bold text-red-600">+{anomaly.deviation_pct?.toFixed(1)}%</div>
-          <div className="text-xs text-gray-500">vs baseline</div>
+          {isConflict ? (
+            <div className="text-sm font-bold text-purple-700">Meter conflict</div>
+          ) : (
+            <>
+              <div className="text-lg font-bold text-red-600">+{anomaly.deviation_pct?.toFixed(1)}%</div>
+              <div className="text-xs text-gray-500">vs baseline (code)</div>
+            </>
+          )}
         </div>
       </div>
 
@@ -71,6 +78,29 @@ function AnomalyCard({ anomaly }) {
           {expanded && (
             <div className="mt-2 space-y-2">
               <p className="text-sm"><strong>Likely cause:</strong> {anomaly.likely_cause}</p>
+              {anomaly.evidence?.length > 0 ? (
+                <ul className="text-xs space-y-1">
+                  {anomaly.evidence.map((ev, i) => (
+                    <li key={i} className="bg-white/70 border rounded p-2">
+                      <span className="font-mono font-semibold">{ev.source_id}</span>
+                      {ev.locator ? <span className="text-gray-500"> · {ev.locator}</span> : null}
+                      <span className="italic"> — “{ev.quote}”</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-gray-600">No verified evidence cited — cause not claimed.</p>
+              )}
+              {anomaly.missing_information?.length > 0 && (
+                <p className="text-xs text-gray-600"><strong>Missing:</strong> {anomaly.missing_information.join('; ')}</p>
+              )}
+              {anomaly.conflicts?.length > 0 && (
+                <p className="text-xs text-purple-700"><strong>Conflicts:</strong> {anomaly.conflicts.join('; ')}</p>
+              )}
+              {anomaly.validation_errors?.length > 0 && (
+                <p className="text-xs text-gray-500"><strong>Removed by code checks:</strong> {anomaly.validation_errors.join('; ')}</p>
+              )}
+              {anomaly.model_used && <p className="text-[11px] text-gray-400">Model: {anomaly.model_used}</p>}
               {anomaly.uncertainty_note && (
                 <div className="flex items-start gap-1.5 text-xs text-gray-600 bg-white/60 rounded p-2 border">
                   <Info className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
@@ -96,18 +126,20 @@ export default function AnalysisPage({ uploadId, track }) {
   const [error, setError] = useState(null)
   const [model, setModel] = useState('a')  // A/B model comparison
   const [thresholdPct, setThresholdPct] = useState(20)
+  const [runInfo, setRunInfo] = useState(null)
 
   async function handleRun() {
     if (!uploadId) { setError('No upload ID. Go back and upload a CSV first.'); return }
     setLoading(true)
     setError(null)
     try {
-      await runAnalysis({
+      const info = await runAnalysis({
         uploadId,
         track: track || 'energy',
         model,
         thresholdPct,
       })
+      setRunInfo(info)
       const data = await getAnomalies(uploadId)
       setAnomalies(data)
     } catch (e) {
@@ -116,10 +148,13 @@ export default function AnalysisPage({ uploadId, track }) {
     setLoading(false)
   }
 
-  const flagged = anomalies.filter(a => a.deviation_pct > 0)
-  const totalExcess = flagged.reduce((s, a) => s + (a.excess_value || 0), 0)
-  const totalCost = flagged.reduce((s, a) => s + (a.estimated_cost || 0), 0)
-  const unit = track === 'water' ? 'kL' : 'kWh'
+  const flagged = anomalies
+  const losses = anomalies.filter(a => !a.anomaly_id.includes('CONFLICT'))
+  const totalKwh = losses.filter(a => a.track === 'energy').reduce((s, a) => s + (a.excess_value || 0), 0)
+  const totalKl = losses.filter(a => a.track === 'water').reduce((s, a) => s + (a.excess_value || 0), 0)
+  const totalCost = losses.reduce((s, a) => s + (a.estimated_cost || 0), 0)
+  const excessLabel = [totalKwh ? `${totalKwh.toFixed(1)} kWh` : null, totalKl ? `${totalKl.toFixed(1)} kL` : null]
+    .filter(Boolean).join(' + ') || '0'
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
@@ -154,8 +189,8 @@ export default function AnalysisPage({ uploadId, track }) {
             onChange={e => setModel(e.target.value)}
             className="border rounded-lg px-3 py-1.5 text-sm"
           >
-            <option value="a">Model A (Pro)</option>
-            <option value="b">Model B (Fast)</option>
+            <option value="a">Model A (NEXUS_LLM_A)</option>
+            <option value="b">Model B (NEXUS_LLM_B)</option>
           </select>
         </div>
         <button className="btn-primary" onClick={handleRun} disabled={loading}>
@@ -169,13 +204,22 @@ export default function AnalysisPage({ uploadId, track }) {
         </div>
       )}
 
+      {runInfo && (
+        <div className={`p-3 rounded-lg text-xs ${runInfo.ai_errors?.length ? 'bg-amber-50 text-amber-800' : 'bg-gray-50 text-gray-600'}`}>
+          {runInfo.ai_errors?.length
+            ? <>AI explanation unavailable ({runInfo.ai_errors[0]}). The figures below are still computed by code; causes need manual review.</>
+            : <>AI step: {runInfo.llm_calls} Nexus call(s) · {runInfo.input_tokens} input / {runInfo.output_tokens} output tokens
+               {runInfo.injections_neutralised ? ` · ${runInfo.injections_neutralised} instruction-like phrase(s) quarantined` : ''}</>}
+        </div>
+      )}
+
       {/* Summary */}
       {anomalies.length > 0 && (
         <div className="grid grid-cols-3 gap-4">
           {[
-            { label: 'Anomalies Flagged', value: flagged.length, sub: 'of ' + anomalies.length + ' periods' },
-            { label: `Total Excess ${unit}`, value: totalExcess.toFixed(1), sub: unit },
-            { label: 'Estimated Cost', value: `₹${totalCost.toFixed(0)}`, sub: 'avoidable' },
+            { label: 'Anomalies Flagged', value: flagged.length, sub: 'computed by code' },
+            { label: 'Avoidable Consumption', value: excessLabel, sub: 'excess over baseline' },
+            { label: 'Estimated Cost', value: `₹${totalCost.toFixed(0)}`, sub: 'tariff × excess' },
           ].map(({ label, value, sub }) => (
             <div key={label} className="card text-center">
               <div className="text-3xl font-bold text-gray-900">{value}</div>
@@ -188,11 +232,12 @@ export default function AnalysisPage({ uploadId, track }) {
 
       {/* Visual Chart (Stretch Goal) */}
       {anomalies.length > 0 && (
-        <div>
-          {track === 'water' ? (
-            <WaterChart anomalies={anomalies} />
-          ) : (
-            <EnergyChart anomalies={anomalies} thresholdPct={thresholdPct} />
+        <div className="space-y-4">
+          {anomalies.some(a => a.track === 'energy') && (
+            <EnergyChart anomalies={anomalies.filter(a => a.track === 'energy')} thresholdPct={thresholdPct} />
+          )}
+          {anomalies.some(a => a.track === 'water') && (
+            <WaterChart anomalies={anomalies.filter(a => a.track === 'water')} />
           )}
         </div>
       )}

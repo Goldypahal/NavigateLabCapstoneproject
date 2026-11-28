@@ -118,7 +118,7 @@ def validate_water_csv(raw: str | bytes) -> CSVValidationResult:
 
     # Allow 'timestamp' as alias for 'date'
     if "timestamp" in df.columns and "date" not in df.columns:
-        df.rename(columns={"timestamp": "date"}, inplace=True)
+        df = df.rename(columns={"timestamp": "date"})
 
     missing = WATER_REQUIRED - set(df.columns)
     if missing:

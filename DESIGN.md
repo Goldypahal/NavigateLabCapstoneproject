@@ -1,7 +1,7 @@
 # DESIGN.md — ResourceLens
 
 **Problem Statement 22 / 30 · ResourceLens — Industrial Energy and Water Loss Investigation**
-Team: `<team name / members>` · Mentor: `<name>` · Status: Draft for CP1 approval
+Team: **Daaky** — Goldy Pahal (24bai70249), Avneet Kaur (24bcy70023), Harish Soni (24bcy70112) · Mentor: `<Mentor Name>` · Status: `<Approved by mentor on DATE>` — update after approval
 
 ---
 
@@ -24,12 +24,12 @@ Team: `<team name / members>` · Mentor: `<name>` · Status: Draft for CP1 appro
 |---|---|
 | Multimodal intake | CSV meter + shift-schedule upload; image upload (sheets, nameplates); audio upload/record |
 | Baseline (code) | Same shift, same weekday, previous 4 weeks → mean & std dev |
-| Anomaly flag (code) | Flag if deviation > `max(T%, 2σ)` (T configurable, default 20%) |
+| Anomaly flag (code) | Flag if actual ≥ baseline × (1 + T%), T configurable (default 20%); flagged shifts are excluded from later baselines |
 | Water balance (code) | `unaccounted = intake − process − discharge`, flagged above threshold (kL/day) |
 | Explanation (AI) | Each anomaly linked to notes/sheets/schedules with evidence IDs + uncertainty note |
 | Avoidable consumption (code) | Energy: `Σ(actual − baseline)` kWh; idle-run check `rated_kW × idle_h` from nameplate. Water: `unaccounted × days` kL |
 | Outputs | Approved prioritised action list (text) + shift audio briefing (TTS) |
-| Stretch: cost | `excess × tariff` (₹/kWh with optional time-of-day rates; ₹/kL), configurable |
+| Stretch: cost | `excess × tariff`: energy uses the time-of-day rate averaged over the shift's 8 hours; water ₹/kL, configurable |
 | Stretch: verification | After an action is marked done: post-fix period vs. same baseline → % change, in code |
 | Stretch: charts | Frontend charts of actual vs. baseline and water balance (not counted as a modality) |
 
@@ -44,10 +44,10 @@ Team: `<team name / members>` · Mentor: `<name>` · Status: Draft for CP1 appro
 
 | Task | Nexus model (fill in from the Nexus catalogue) | Purpose |
 |---|---|---|
-| Vision extraction | `<nexus-vision-model>` | Handwritten sheets/nameplates → JSON fields |
-| Speech-to-text | `<nexus-stt-model>` | Operator voice notes → timestamped transcript |
-| Evidence linking | `<nexus-llm-A>` vs `<nexus-llm-B>` | Anomaly ↔ evidence explanation. **The model comparison runs on this step** (quality, tokens, latency) |
-| Text-to-speech | `<nexus-tts-model>` | Shift audio briefing (English/Hindi) |
+| Vision extraction | `NEXUS_VISION_MODEL` = `gpt-6-luna` | Handwritten sheets/nameplates → JSON fields |
+| Speech-to-text | `NEXUS_STT_MODEL` = `whisper-1` | Operator voice notes → timestamped transcript |
+| Evidence linking | `NEXUS_LLM_A` = `gpt-6-luna` vs `NEXUS_LLM_B` = `claude-haiku-5-5` | Anomaly ↔ evidence explanation. **The model comparison runs on this step** (quality, tokens, latency) |
+| Text-to-speech | `NEXUS_TTS_MODEL` = `polly-standard` | Shift audio briefing (English/Hindi) |
 
 ## 4. Modalities
 
@@ -106,4 +106,5 @@ No real factory, personal or confidential data is used. Evaluation metrics are a
 ### Change log
 | Date | Change | Approved by |
 |---|---|---|
-| `<date>` | Initial design | `<mentor>` |
+| 2026-11-03 | Initial design | `<Mentor Name>` |
+| 2026-11-22 | Batched explanation call (one per upload); typed-note evidence for manual entry; low-confidence image fields excluded from evidence; time-of-day blended shift tariff; honest failure mode (no invented explanations); offline mode for tests | `<mentor>` |

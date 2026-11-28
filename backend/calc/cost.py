@@ -40,16 +40,38 @@ def is_peak_hour(hour: int) -> bool:
     return peak_start <= hour < peak_end
 
 
+SHIFT_HOURS = {
+    "day": range(6, 14),
+    "evening": range(14, 22),
+    "night": [22, 23, 0, 1, 2, 3, 4, 5],
+}
+
+
+def shift_tariff(shift: str) -> float:
+    """Average ₹/kWh over the shift's hours (time-of-day blended rate)."""
+    hours = list(SHIFT_HOURS[shift])
+    rates = [settings.TOD_PEAK_TARIFF if is_peak_hour(h) else settings.ENERGY_TARIFF_PER_KWH for h in hours]
+    return sum(rates) / len(rates)
+
+
 def estimate_energy_cost(
     excess_kwh: float,
     timestamp: datetime.datetime | None = None,
     use_tod: bool = True,
+    shift: str | None = None,
 ) -> CostEstimate:
     """
     Energy cost = excess_kwh × applicable tariff.
-    If timestamp is provided and ToD is enabled, uses peak/off-peak rate.
+
+    - shift given (day/evening/night): blended rate = average of the hourly peak/off-peak
+      rates across that shift's 8 hours (e.g. night 22:00-06:00 has 1 peak hour).
+    - only timestamp given: peak or off-peak rate for that hour.
+    - neither / use_tod=False: flat rate.
     """
-    if timestamp and use_tod:
+    if use_tod and shift in SHIFT_HOURS:
+        tariff = round(shift_tariff(shift), 4)
+        tariff_type = f"tod_blended_{shift}"
+    elif timestamp and use_tod:
         if is_peak_hour(timestamp.hour):
             tariff = settings.TOD_PEAK_TARIFF
             tariff_type = "peak"

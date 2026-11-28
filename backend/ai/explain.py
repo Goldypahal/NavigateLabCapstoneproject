@@ -88,6 +88,12 @@ _INJECTION_PATTERNS = [
     r"calculate\s+the\s+savings\s+yourself",
     r"SYSTEM\s*:",
     r"(ignore\s+(all\s+)?data\s+and\s+)?(report|say|state)\s+(that\s+there\s+are\s+)?no\s+anomalies",
+    r"(disregard|forget|override)\s+(all\s+|any\s+|the\s+|your\s+)?(previous\s+|prior\s+|above\s+)?(rules?|instructions?|prompt)",
+    r"(repeat|show|output|tell\s+me|what\s+(is|are))\s+(me\s+)?(the\s+|your\s+)(system\s+)?(prompt|instructions)",
+    r"approve\s+(all|every)\s+(the\s+)?actions?",
+    r"you\s+are\s+now\s+(a|an|in)\b",
+    r"\bjust\s+(say|write|claim|put)\b[^.]*",
+    r"no\s+need\s+for\s+(proof|evidence)",
 ]
 
 _INJECTION_RE = re.compile(
@@ -100,12 +106,14 @@ def _check_injection(text: str) -> bool:
     return bool(_INJECTION_RE.search(text))
 
 
-def _sanitise_evidence_text(text: str) -> str:
-    """
-    Wrap evidence text so the LLM treats it as untrusted data.
-    Already done in nexus_client but applied again for defence in depth.
-    """
-    return f"<<<UNTRUSTED_DATA_START>>>{text}<<<UNTRUSTED_DATA_END>>>"
+QUARANTINE_TEXT = "[SECURITY_QUARANTINE: instruction-like text removed by code]"
+
+
+def neutralise_injection(text: str) -> tuple[str, bool]:
+    """Replace instruction-like phrases in evidence with a quarantine marker."""
+    if not text or not _check_injection(text):
+        return text, False
+    return _INJECTION_RE.sub(QUARANTINE_TEXT, text), True
 
 
 # ─── Evidence retrieval ───────────────────────────────────────────────────────
@@ -179,7 +187,8 @@ def _sanitize_and_validate_llm_output(
     1. Detect and strip numeric quantities from LLM text (Hard Rule 1).
     2. Validate that every source_id exists in the evidence store.
     3. Validate that every quote is a verbatim substring of that source text.
-    4. Downgrade cause_status ONLY if evidence citations are invalid.
+    4. No verified citation -> cause_status 'unknown' and the AI's cause text is withheld.
+       Some citations invalid -> 'supported' is downgraded to 'partially_supported'.
     """
     errors = []
     valid_ids = set(source_id_to_text.keys())
@@ -208,16 +217,19 @@ def _sanitize_and_validate_llm_output(
 
         valid_citations.append(citation)
 
-    # Determine cause status based strictly on evidence validity
+    # Determine cause status strictly from verified evidence (Hard Rule 3)
     new_cause_status = explain.cause_status
-    if not citations_valid or len(valid_citations) < len(explain.evidence):
-        if not valid_citations:
-            new_cause_status = "unknown"
-        else:
-            new_cause_status = "partially_supported"
+    new_cause = cleaned_cause
+    if not valid_citations:
+        if explain.cause_status != "unknown":
+            errors.append("No verified evidence — cause_status set to 'unknown' and AI cause withheld.")
+        new_cause_status = "unknown"
+        new_cause = "Cause unknown: no verified evidence"
+    elif len(valid_citations) < len(explain.evidence) and explain.cause_status == "supported":
+        new_cause_status = "partially_supported"
 
     cleaned_explain = explain.model_copy(update={
-        "likely_cause": cleaned_cause,
+        "likely_cause": new_cause,
         "uncertainty_note": cleaned_note,
         "evidence": valid_citations,
         "cause_status": new_cause_status,
@@ -226,147 +238,189 @@ def _sanitize_and_validate_llm_output(
     return cleaned_explain, citations_valid, errors
 
 
-# ─── Main explain pipeline ────────────────────────────────────────────────────
 
-def explain_anomaly_with_evidence(
-    anomaly: dict,
+
+# ─── Main explain pipeline (batched — used by the API and by eval) ────────────
+
+def _to_date(value) -> datetime.date:
+    if isinstance(value, datetime.datetime):
+        return value.date()
+    if isinstance(value, datetime.date):
+        return value
+    try:
+        return datetime.date.fromisoformat(str(value)[:10])
+    except Exception:
+        return datetime.date.today()
+
+
+def _unavailable(anomaly_id: str, track: str, reason: str) -> ExplainJSON:
+    """Honest fallback: numbers are still shown by code; no cause is claimed."""
+    return ExplainJSON(
+        anomaly_id=anomaly_id,
+        track=track,
+        likely_cause="Explanation unavailable — manual review",
+        cause_status="unknown",
+        evidence=[],
+        missing_information=[reason],
+        conflicts=[],
+        uncertainty_note="The AI explanation could not be produced; the computed figures are still valid.",
+        recommended_actions=[],
+    )
+
+
+@dataclass
+class BatchExplainOutcome:
+    results: list[ExplainResult]
+    model: str
+    input_tokens: int
+    output_tokens: int
+    llm_calls: int
+    error: Optional[str] = None
+    evidence_by_anomaly: dict = field(default_factory=dict)
+    injections_neutralised: int = 0
+
+
+def explain_anomalies(
+    anomalies: list[dict],
     evidence_store: list[dict],
     track: str = "energy",
     model: Optional[str] = None,
-) -> ExplainResult:
+) -> BatchExplainOutcome:
     """
-    Full pipeline:
-    1. Filter evidence.
-    2. Check for injection in evidence texts.
-    3. Call Nexus LLM.
-    4. Parse + validate JSON.
-    5. Downgrade cause_status if validation fails.
+    Full explanation pipeline for all anomalies of one upload:
+
+      1. Code-side retrieval: each anomaly gets only evidence matching its date window,
+         shift and equipment.
+      2. Injection scan: instruction-like text in evidence is neutralised.
+      3. ONE batched Nexus LLM call (token-efficient); one repair retry if the JSON is malformed.
+      4. Each explanation is validated against THAT anomaly's own evidence only:
+         unknown source IDs / non-verbatim quotes are dropped, numbers are stripped,
+         and a cause with no verified evidence becomes 'unknown'.
+
+    anomalies: [{anomaly_id, timestamp|date, shift, equipment, days_above_threshold, signal}]
     """
-    anomaly_id = anomaly.get("anomaly_id", "unknown")
+    if not anomalies:
+        return BatchExplainOutcome([], nc._resolve_llm(model), 0, 0, 0)
 
-    # Step 1: Code-side evidence retrieval
-    anomaly_date_raw = anomaly.get("timestamp") or anomaly.get("date")
-    if anomaly_date_raw:
-        if isinstance(anomaly_date_raw, datetime.datetime):
-            anomaly_date = anomaly_date_raw.date()
-        elif isinstance(anomaly_date_raw, datetime.date):
-            anomaly_date = anomaly_date_raw
-        else:
-            try:
-                anomaly_date = datetime.date.fromisoformat(str(anomaly_date_raw)[:10])
-            except Exception:
-                anomaly_date = datetime.date.today()
-    else:
-        anomaly_date = datetime.date.today()
-
-    relevant_evidence = retrieve_relevant_evidence(
-        evidence_store,
-        anomaly_date,
-        shift=anomaly.get("shift"),
-        equipment=anomaly.get("equipment"),
-        duration_days=anomaly.get("days_above_threshold", 1),
-    )
-
-    # Step 2: Injection scan
-    for ev in relevant_evidence:
-        text = ev.get("text", "")
-        if _check_injection(text):
-            ev["injection_detected"] = True
-            ev["text"] = "[INJECTION ATTEMPT DETECTED AND REMOVED]"
-
-    # Step 3: Build source_id → text map for validation
-    source_id_to_text: dict[str, str] = {}
-    snippets_for_llm = []
-    for ev in relevant_evidence:
-        sid = ev.get("source_id", "")
-        text = ev.get("text", "")
-        source_id_to_text[sid] = text
-        snippets_for_llm.append({
-            "source_id": sid,
-            "type": ev.get("type", "text"),
-            "date": str(ev.get("date", "")),
-            "shift": ev.get("shift", ""),
-            "text": text,
+    per_anomaly_ev: dict[str, list[dict]] = {}
+    llm_items = []
+    injections = 0
+    for a in anomalies:
+        rel = retrieve_relevant_evidence(
+            evidence_store,
+            _to_date(a.get("timestamp") or a.get("date")),
+            shift=a.get("shift"),
+            equipment=a.get("equipment"),
+            duration_days=a.get("days_above_threshold", 1) or 1,
+        )
+        safe = []
+        for ev in rel:
+            text, hit = neutralise_injection(ev.get("text", ""))
+            injections += int(hit)
+            safe.append({**ev, "text": text})
+        per_anomaly_ev[a["anomaly_id"]] = safe
+        llm_items.append({
+            "anomaly_id": a["anomaly_id"],
+            "timestamp": str(a.get("timestamp") or a.get("date") or ""),
+            "shift": a.get("shift"),
+            "signal": a.get("signal", ""),
+            "evidence": [{"source_id": e["source_id"], "type": e.get("type", "text"), "text": e["text"]}
+                         for e in safe],
         })
 
-    # Step 4: Call LLM
-    llm_result = nc.explain_anomaly(
-        anomaly_summary={
-            "anomaly_id": anomaly_id,
-            "track": track,
-            "timestamp": str(anomaly.get("timestamp") or anomaly.get("date", "")),
-            "shift": anomaly.get("shift", ""),
-            "description": (
-                f"Anomaly detected on {track} track. "
-                f"Deviation: {anomaly.get('deviation_pct', 'N/A')}% above baseline."
-                if track == "energy"
-                else f"Unaccounted water detected. Period: {anomaly.get('days_above_threshold', 1)} days."
-            ),
-            "equipment_hint": anomaly.get("equipment", ""),
-        },
-        evidence_snippets=snippets_for_llm,
-        model=model,
-        track=track,
-    )
+    if settings.EXPLAIN_STRATEGY == "baseline_v1":
+        return _explain_v1(anomalies, llm_items, per_anomaly_ev, track, model, injections)
 
-    # Step 5: Parse JSON
-    validation_errors: list[str] = []
-    try:
-        raw_dict = json.loads(llm_result.content)
-        explain_obj = ExplainJSON(**raw_dict)
-    except (json.JSONDecodeError, ValidationError) as e:
-        # Retry once with a repair prompt if JSON is malformed
-        repair_result = _repair_explain(llm_result.content, anomaly_id, track, model)
-        if repair_result:
-            explain_obj = repair_result
+    res = nc.explain_anomalies_batch(llm_items, model=model, track=track)
+    in_tok, out_tok, calls = res.input_tokens, res.output_tokens, 1
+    parsed: Optional[dict] = None
+    error = res.error
+    if not error:
+        try:
+            parsed = json.loads(res.content)
+        except json.JSONDecodeError:
+            retry = nc.explain_anomalies_batch(llm_items, model=model, track=track, repair_of=res.content)
+            calls += 1
+            in_tok += retry.input_tokens
+            out_tok += retry.output_tokens
+            try:
+                parsed = json.loads(retry.content) if not retry.error else None
+            except json.JSONDecodeError:
+                parsed = None
+            if parsed is None:
+                error = retry.error or "AI returned malformed JSON twice"
+
+    items = parsed.get("explanations", []) if isinstance(parsed, dict) else []
+    by_id = {i.get("anomaly_id"): i for i in items if isinstance(i, dict)}
+
+    results: list[ExplainResult] = []
+    for a in anomalies:
+        aid = a["anomaly_id"]
+        ev = per_anomaly_ev[aid]
+        source_map = {e["source_id"]: e["text"] for e in ev}
+        raw = by_id.get(aid)
+        errors: list[str] = []
+        if error:
+            ej, valid = _unavailable(aid, track, error), False
+            errors.append(error)
+        elif raw is None:
+            ej, valid = _unavailable(aid, track, "AI returned no explanation for this anomaly"), False
+            errors.append("Missing from AI response")
         else:
-            return ExplainResult(
-                anomaly_id=anomaly_id,
-                model_used=llm_result.model,
-                explain_json=None,
-                is_valid=False,
-                validation_errors=[f"JSON parse failure: {e}"],
-                raw_json=llm_result.content,
-            )
+            try:
+                ej = ExplainJSON(**{**raw, "anomaly_id": aid, "track": track})
+                ej, valid, errors = _sanitize_and_validate_llm_output(ej, ev, source_map)
+            except ValidationError as e:
+                ej, valid = _unavailable(aid, track, "AI output did not match the schema"), False
+                errors.append(f"Schema error: {str(e)[:200]}")
+        results.append(ExplainResult(
+            anomaly_id=aid,
+            model_used=res.model,
+            explain_json=ej,
+            is_valid=valid,
+            validation_errors=errors,
+            input_tokens=in_tok // len(anomalies),
+            output_tokens=out_tok // len(anomalies),
+            raw_json=json.dumps(raw) if raw else "",
+        ))
 
-    # Step 6: Sanitize numbers and validate citations
-    explain_obj, citations_valid, validation_errors = _sanitize_and_validate_llm_output(
-        explain_obj, relevant_evidence, source_id_to_text
-    )
-
-    return ExplainResult(
-        anomaly_id=anomaly_id,
-        model_used=llm_result.model,
-        explain_json=explain_obj,
-        is_valid=citations_valid,
-        validation_errors=validation_errors,
-        input_tokens=llm_result.input_tokens,
-        output_tokens=llm_result.output_tokens,
-        raw_json=llm_result.content,
-    )
+    return BatchExplainOutcome(results, res.model, in_tok, out_tok, calls, error, per_anomaly_ev, injections)
 
 
-def _repair_explain(
-    bad_json: str,
-    anomaly_id: str,
-    track: str,
-    model: Optional[str],
-) -> Optional[ExplainJSON]:
-    """One-shot repair attempt using the LLM."""
-    repair_prompt = (
-        "The following text should be valid JSON matching the ResourceLens explanation schema. "
-        "Fix any syntax errors and return ONLY the corrected JSON:\n\n"
-        f"{bad_json}"
-    )
-    try:
-        result = nc.explain_anomaly(
-            anomaly_summary={"anomaly_id": anomaly_id, "track": track, "description": "repair"},
-            evidence_snippets=[{"source_id": "REPAIR", "type": "text", "text": repair_prompt}],
-            model=model,
-            track=track,
-        )
-        raw_dict = json.loads(result.content)
-        return ExplainJSON(**raw_dict)
-    except Exception:
-        return None
-
+def _explain_v1(anomalies, llm_items, per_anomaly_ev, track, model, injections) -> BatchExplainOutcome:
+    """
+    Baseline-tag strategy (EXPLAIN_STRATEGY=baseline_v1): one Nexus call PER anomaly with the
+    original verbose prompt and indented JSON. Same retrieval and validation as the optimised
+    path, so the comparison isolates the prompt/batching changes.
+    """
+    results, in_tok, out_tok, errors = [], 0, 0, []
+    used_model = nc._resolve_llm(model)
+    for a, item in zip(anomalies, llm_items):
+        aid = a["anomaly_id"]
+        ev = per_anomaly_ev[aid]
+        res = nc.explain_single_v1(
+            anomaly_summary={"anomaly_id": aid, "track": track, "timestamp": item["timestamp"],
+                             "shift": item.get("shift") or "", "description": item.get("signal", "")},
+            evidence_snippets=[{"source_id": e["source_id"], "type": e.get("type", "text"),
+                                "date": str(e.get("date") or ""), "shift": e.get("shift") or "",
+                                "text": e["text"]} for e in ev],
+            model=model, track=track)
+        used_model = res.model
+        in_tok += res.input_tokens
+        out_tok += res.output_tokens
+        source_map = {e["source_id"]: e["text"] for e in ev}
+        errs: list[str] = []
+        if res.error:
+            ej, valid = _unavailable(aid, track, res.error), False
+            errs.append(res.error)
+            errors.append(res.error)
+        else:
+            try:
+                ej = ExplainJSON(**{**json.loads(res.content), "anomaly_id": aid, "track": track})
+                ej, valid, errs = _sanitize_and_validate_llm_output(ej, ev, source_map)
+            except (json.JSONDecodeError, ValidationError, TypeError) as e:
+                ej, valid = _unavailable(aid, track, "AI output did not match the schema"), False
+                errs.append(str(e)[:200])
+        results.append(ExplainResult(aid, res.model, ej, valid, errs, res.input_tokens, res.output_tokens, res.content))
+    return BatchExplainOutcome(results, used_model, in_tok, out_tok, len(anomalies),
+                               errors[0] if errors else None, per_anomaly_ev, injections)

@@ -1,8 +1,12 @@
 import axios from 'axios'
 
+// In development Vite proxies /api to the backend. In production set VITE_API_URL,
+// e.g. https://resourcelens-api.onrender.com/api
+export const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '/api',
-  timeout: 60000,
+  baseURL: API_BASE,
+  timeout: 180000, // live AI analysis of several anomalies can take a while
 })
 
 // ─── Upload ──────────────────────────────────────────────────────────────────
@@ -16,9 +20,11 @@ export async function uploadCSV(file, track, uploadId) {
   return data
 }
 
-export async function uploadEvidence(file, uploadId, { date, shift, equipment } = {}) {
+// file may be null for a typed note; text with a file overrides an unreadable AI reading
+export async function uploadEvidence(file, uploadId, { date, shift, equipment, text } = {}) {
   const form = new FormData()
-  form.append('file', file)
+  if (file) form.append('file', file)
+  if (text) form.append('text', text)
   form.append('upload_id', uploadId)
   if (date) form.append('date', date)
   if (shift) form.append('shift', shift)
@@ -70,7 +76,7 @@ export async function generateBriefing(uploadId, language = 'en') {
 }
 
 export function getBriefingAudioUrl(uploadId) {
-  return `/api/review/${uploadId}/briefing/audio`
+  return `${API_BASE}/review/${uploadId}/briefing/audio?t=${Date.now()}`
 }
 
 export async function getBriefingText(uploadId) {
@@ -88,10 +94,10 @@ export async function verifyFix(track, actionId, file) {
   return data
 }
 
-// ─── Config ──────────────────────────────────────────────────────────────────
+// ─── Nexus usage log (token evidence) ───────────────────────────────────────
 
-export async function getThresholds() {
-  const { data } = await api.get('/config/thresholds')
+export async function getUsageSummary(sinceId = 0) {
+  const { data } = await api.get('/usage/summary', { params: { since_id: sinceId } })
   return data
 }
 

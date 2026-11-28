@@ -1,168 +1,170 @@
 # ResourceLens — Industrial Energy & Water Loss Investigator
 
-**Problem Statement 22** · Navigate Labs Capstone · Team: `<team name>`
+**Problem Statement 22** · Navigate Labs Capstone · Team: **Daaky** — Goldy Pahal (24bai70249), Avneet Kaur (24bcy70023), Harish Soni (24bcy70112) · Mentor: `<Mentor Name>`
 
-> ResourceLens helps plant managers find unusual electricity or water use and explains the likely cause by linking meter data to what workers saw and wrote down.
+> ResourceLens helps the plant manager of a small factory find unusual electricity or water use, explains
+> the likely cause by linking the meter data to workers' photos, notes and voice messages, and turns it
+> into a manager-approved action list and a spoken briefing for the next shift.
+> **Code does the maths, Nexus AI reads and links the evidence, a human decides.**
 
----
-
-## Live Demo
-
-| Component | URL |
+| | Link |
 |---|---|
-| Frontend | `<Vercel/Netlify URL>` |
-| Backend API | `<Render/Railway URL>` |
-| API Docs | `<backend URL>/docs` |
+| Live app | `<Vercel URL>` |
+| Backend API / docs | `<Render URL>` · `<Render URL>/docs` |
+| Demo video (≤ 3 min) | `<URL>` |
+| LinkedIn post | `<URL>` |
+| One-page write-up | [project-writeup.pdf](project-writeup.pdf) |
+| Slides (7) | [slides/ResourceLens_Slides.pptx](slides/ResourceLens_Slides.pptx) |
 
 ---
 
-## Architecture
+## What it does
+
+| Inputs (3 modalities) | Processing | Outputs (2 modalities) |
+|---|---|---|
+| **Text** — meter CSV (15-min kWh or daily water balance) and typed shift notes | Code: shift totals, 4-week same-shift baseline, anomaly flags, water balance, kWh/kL lost, ₹ cost | **Text** — prioritised action list the manager approves / edits / rejects |
+| **Image** — handwritten inspection sheets, nameplates → Nexus vision | Code: picks the evidence for each anomaly (date, shift, equipment), quarantines injected instructions | **Audio** — shift briefing from approved actions → Nexus text-to-speech |
+| **Audio** — operator voice notes → Nexus speech-to-text | Nexus LLM: one batched call links every anomaly to cited evidence; code verifies every quote | |
+
+Both tracks (energy and water) and all stretch goals (time-of-day ₹ cost, before/after verification,
+charts) are implemented.
+
+## How it works
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│  Inputs (3 modalities)                                       │
-│  ┌──────────┐  ┌─────────────┐  ┌──────────────────────┐  │
-│  │ CSV      │  │ Image       │  │ Audio (voice note)   │  │
-│  │ (meter   │  │ (sheets,    │  │ → Nexus STT          │  │
-│  │  data)   │  │  nameplates)│  │   → transcript+ts    │  │
-│  └────┬─────┘  │ → Nexus     │  └──────────┬───────────┘  │
-│       │        │   Vision    │             │               │
-│       │        │   → JSON    │             │               │
-│       └────────┴─────────────┴─────────────┘               │
-│                        │                                     │
-│         [Code] Validate · Baseline · Anomaly · Cost         │
-│                        │                                     │
-│         [Code] Filter evidence by date/shift/equipment      │
-│                        │                                     │
-│         [Nexus LLM] Link anomaly ↔ evidence → JSON          │
-│         (cause, source citations, uncertainty note)         │
-│                        │                                     │
-│         [Code] Validate citations · Rank actions            │
-│                        │                                     │
-│         Manager reviews / approves / edits / rejects        │
-│                        │                                     │
-│  Outputs (2 modalities)                                     │
-│  ┌──────────────────────┐  ┌──────────────────────────────┐ │
-│  │ Prioritised action   │  │ Audio briefing               │ │
-│  │ list (text)          │  │ → Nexus TTS → MP3            │ │
-│  └──────────────────────┘  └──────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────┘
+CSV ──► [code] validate ─► shift totals ─► 4-week same-shift baseline ─► flag ≥ +20% ─► kWh/kL lost ─► ₹ cost
+Photo ─► [Nexus vision] fields + confidence ─┐   (low-confidence fields are NOT used until a person types them)
+Voice ─► [Nexus STT] transcript ─────────────┼─► [code] evidence per anomaly (date ± 1 day, shift, equipment)
+Typed note ──────────────────────────────────┘        └─► [code] quarantine instruction-like text
+                                                             │
+                     [Nexus LLM] ONE batched call: cause, cause_status, cited quotes, uncertainty, actions
+                                                             │
+     [code] quote must exist in THAT anomaly's evidence · no numbers allowed · no evidence ⇒ "unknown"
+                                                             │
+     [code] rank actions by ₹ loss ─► Manager approves / edits / rejects (logged) ─► [Nexus TTS] briefing
+                                                             │
+                                  After the fix: upload new readings ─► [code] % change and ₹ saved
 ```
 
-## Module → Concept Mapping
+If a Nexus call fails, the anomaly is still shown with its code-computed figures and
+*"Explanation unavailable — manual review"*. No cause is invented.
 
-| Module | Concept | Key file |
-|---|---|---|
-| `ingest/csv_validator.py` | Input validation, error messages | [csv_validator.py](backend/ingest/csv_validator.py) |
-| `calc/energy.py` | Baseline (4-week same-shift avg), anomaly flag (>20% or >2σ) | [energy.py](backend/calc/energy.py) |
-| `calc/water.py` | Water balance = intake − process − discharge | [water.py](backend/calc/water.py) |
-| `calc/cost.py` | Cost = excess × tariff (ToD-aware); action ranking | [cost.py](backend/calc/cost.py) |
-| `nexus_client.py` | All Nexus API calls; token logging; file-hash cache | [nexus_client.py](backend/nexus_client.py) |
-| `ai/explain.py` | Evidence retrieval, injection scan, LLM call, citation validation | [explain.py](backend/ai/explain.py) |
-| `review/approval.py` | Human review; audit log; approved-only TTS input | [approval.py](backend/review/approval.py) |
-| `verify/postfix.py` | Before/after comparison; % change; ₹ saved | [postfix.py](backend/verify/postfix.py) |
-| `scripts/generate_meters.py` | Synthetic data with planted anomalies + answer key | [generate_meters.py](scripts/generate_meters.py) |
-| `eval/run_eval.py` | 15-case evaluation; precision, recall, linkage metrics | [run_eval.py](eval/run_eval.py) |
+## Module map
+
+| Module | Responsibility |
+|---|---|
+| [`backend/ingest/csv_validator.py`](backend/ingest/csv_validator.py) | Required columns, numeric values, duplicates, row-level errors |
+| [`backend/calc/energy.py`](backend/calc/energy.py) | Shift grouping (night 22:00–06:00 kept whole), same-shift same-weekday 4-week baseline, ≥ 20 % flag, flagged shifts excluded from later baselines |
+| [`backend/calc/water.py`](backend/calc/water.py) | `unaccounted = intake − process − discharge`, leak runs, metering conflicts (discharge > intake) |
+| [`backend/calc/cost.py`](backend/calc/cost.py) | ₹ cost: energy at the time-of-day rate averaged over the shift's hours, water per kL; action ranking |
+| [`backend/nexus_client.py`](backend/nexus_client.py) | The only code that calls Nexus: vision, STT, batched explanation, TTS; usage logging; cache; offline mode |
+| [`backend/ai/explain.py`](backend/ai/explain.py) | Evidence retrieval, injection quarantine, batched explanation, citation/number validation |
+| [`backend/review/approval.py`](backend/review/approval.py) | Approve / edit / reject with audit log; briefing text from approved actions only |
+| [`backend/verify/postfix.py`](backend/verify/postfix.py) | Before/after comparison, % change, ₹ saved |
+| [`backend/routes/usage.py`](backend/routes/usage.py) | `/api/usage/summary` — Nexus token/latency log (evidence for optimisation) |
+| [`eval/`](eval) | 15-case evaluation, 12 prompt-injection tests, comparison tables |
+| [`scripts/generate_meters.py`](scripts/generate_meters.py) | Synthetic meter data with planted anomalies + answer key |
+
+## Nexus models
+
+| Task | Setting | Model (exact Nexus name) | Modality |
+|---|---|---|---|
+| Read sheets / nameplates | `NEXUS_VISION_MODEL` | `gpt-6-luna` (OpenAI) | Image → structured text |
+| Transcribe voice notes | `NEXUS_STT_MODEL` | `whisper-1` (OpenAI) | Audio → text |
+| Explain anomalies — Model A | `NEXUS_LLM_A` | `gpt-6-luna` (OpenAI) | Text → JSON |
+| Explain anomalies — Model B | `NEXUS_LLM_B` | `claude-haiku-5-5` (Anthropic) | Text → JSON |
+| Shift briefing | `NEXUS_TTS_MODEL` | `polly-standard` (AWS), voice `Aditi` | Text → audio |
 
 ---
 
-## Nexus Models Used
+## Run it locally
 
-| Task | Model | Modality |
-|---|---|---|
-| Vision extraction | `nexus-vision-latest` | Image → Text |
-| Speech-to-text | `nexus-stt-latest` | Audio → Text |
-| Anomaly explanation (A/B) | `nexus-llm-pro` / `nexus-llm-fast` | Text → Structured JSON |
-| Text-to-speech | `nexus-tts-latest` | Text → Audio |
-
----
-
-## Setup
-
-### Backend
+Prerequisites: Python 3.12, Node 18+ with pnpm (or npm), a Nexus API key.
 
 ```bash
+git clone https://github.com/Goldypahal/NavigateLabCapstoneproject.git
+cd NavigateLabCapstoneproject
+
+# Backend
 cd backend
-cp ../.env.example .env
-# Edit .env — set NEXUS_API_KEY, NEXUS_BASE_URL, model names
+cp ../.env.example .env          # set NEXUS_API_KEY, NEXUS_BASE_URL and the five model names
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn main:app --reload
-```
+python ../scripts/nexus_smoke_test.py               # all five models must print OK
+uvicorn main:app --reload                           # http://localhost:8000/docs
 
-### Frontend
-
-```bash
+# Frontend (new terminal)
 cd frontend
-pnpm install
-pnpm dev
+pnpm install && pnpm dev                            # http://localhost:5173
 ```
 
-### Generate Test Data
+No key yet? Set `NEXUS_OFFLINE_MOCK=true` in `backend/.env`. The app then runs without network calls,
+the AI steps return output labelled `offline-mock`, and photos/recordings must be typed as notes.
+Offline mode is only for development: never present its output as AI results.
+
+**2-minute walkthrough:**
+1. **Upload:** choose Energy, upload `data/energy_readings.csv`. Set date `2026-10-13`, shift Night,
+   equipment `Compressor AX-200`, then add a voice note, a sheet photo or a typed note.
+2. **Analysis:** run with Model A. Three anomalies appear with code-computed kWh and ₹. The 13 Oct night
+   anomaly cites your evidence, and the others say "cause unknown".
+3. **Review:** approve, edit or reject actions, then generate and play the shift briefing.
+4. **Verify:** upload readings from after the fix to see the % change and ₹ saved.
+
+## Tests and evaluation
 
 ```bash
-cd scripts
-python generate_meters.py --seed 42 --weeks 8 --out-dir ../data
+cd backend && python -m pytest -q                 # 71 unit + API tests, no key needed
+
+python eval/run_eval.py --offline                 # 15 cases, code paths only (no key)
+./scripts/run_live_evidence.sh                    # REAL Nexus: baseline vs optimised, Model A vs B,
+                                                  # 12 injection tests, comparison tables
 ```
 
-### Run Evaluation
-
-```bash
-# Start the backend first (uvicorn main:app)
-python eval/run_eval.py --api http://localhost:8000
-```
-
----
-
-## Safety Boundaries (Hard Rules)
-
-| Rule | Enforcement |
-|---|---|
-| AI never computes numbers | Numbers stripped from LLM schema; `number_pattern` regex validator |
-| AI never controls equipment | No control interface exists; equipment commands in input ignored |
-| AI never claims without evidence | Citation validator; `cause_status=unknown` if no valid citations |
-| Prompt injection defence | Inputs wrapped as `<<<UNTRUSTED_DATA>>>`, allowlisted JSON output schema |
-| Actions require human approval | All actions start `pending`; audio generated only from approved actions |
-
----
-
-## Evaluation Metrics
-
-| Metric | Formula | Target |
+| Evidence | Status | Where |
 |---|---|---|
-| Anomaly precision | planted found / total flagged | ≥ 80% |
-| Anomaly recall | planted found / planted total | ≥ 80% |
-| Evidence-linkage rate | actions with valid citation / total actions | ≥ 70% |
-| Calculation validity | manual check vs code output | 100% |
+| Unit/API tests | 71 passing | `backend/tests/` |
+| 15-case eval, offline | 15/15 PASS (code paths only) | `eval/results/latest_offline_a.md` |
+| Injection tests, offline | 12/12 PASS (code-side safeguards) | `eval/results/injection_offline.md` |
+| 15-case eval, live Nexus | `<pending>` | `eval/results/latest_live_a.md` |
+| Token optimisation (baseline vs optimised) | `<pending>` | `eval/results/comparison_tokens.md`, PROMPTS.md §5.1 |
+| Model A vs B | `<pending>` | `eval/results/comparison_models.md`, PROMPTS.md §5.2 |
+| Injection tests, live | `<pending>` | `eval/results/injection_live.md`, PROMPTS.md §5.3 |
 
----
+Metrics: precision/recall against the planted answer key (`data/planted_anomalies.json`), evidence
+linkage, "unknown when there is no evidence" accuracy, independent re-calculation of every kWh/kL/₹
+figure, and injection checks. Tokens come from Nexus usage data (`/api/usage/summary`).
 
-## Screenshots
+## Deploy
 
-`<add screenshots here>`
+**Backend (Render):** New → Blueprint → this repo (uses [`render.yaml`](render.yaml)). Enter the Nexus
+key, base URL, five model names and `FRONTEND_URL` in the dashboard. On the free plan SQLite resets on
+redeploy, which is fine for a demo.
 
----
+**Frontend (Vercel):** import the repo, root directory `frontend`, and set the environment variable
+`VITE_API_URL=https://<render-app>.onrender.com/api`. [`frontend/vercel.json`](frontend/vercel.json)
+handles page routing.
+
+## Safety boundaries
+
+| Rule | Enforced by |
+|---|---|
+| AI never computes numbers | No numeric fields in the AI schema; numbers in AI text are stripped; all figures from `calc/` |
+| AI never controls equipment | No control interface exists; commands in notes, photos or audio are quarantined as data |
+| No cause without evidence | Each quote must appear in that anomaly's own evidence; otherwise `unknown` |
+| Human approval for consequential actions | Actions start `pending`; only a named manager can approve; briefing uses approved actions only |
+| Instruction/data separation | Evidence wrapped in `<<<UNTRUSTED_DATA…>>>`, instruction-like phrases quarantined, fixed JSON schema |
+| Credentials | Nexus key only in the server environment, never in the browser or the repo |
 
 ## Limitations
 
-- Baseline requires at least 2 weeks of historical data for the same shift + weekday.
-- Vision model accuracy depends on image quality; blurry photos trigger manual review.
-- TTS available in English and Hindi (via `language` param); other languages untested.
-- Water balance assumes no internal recycling loops (extend `calc/water.py` for those).
-
----
+- The baseline needs at least two earlier weeks of the same shift and weekday.
+- Slow drifts below the 20 % threshold (the planted motor-ageing drift) are not detected. CASE-13 documents this.
+- On the sample water data, one single-day spike (27 Sep) is flagged that is not in the answer key (precision 2/3).
+- Vision accuracy depends on photo quality. Low-confidence fields need manual entry.
+- No login: the manager's name is typed, not authenticated.
+- The water balance assumes no internal recycling loops.
 
 ## Licences
 
-- Application code: MIT
-- Synthetic data: MIT
-- Handwritten sheets / voice notes: CC BY 4.0 (team-created)
-- Tariff rates: public domain (source: `<cite your state tariff schedule>`)
-
----
-
-## Links
-
-- LinkedIn post: `<URL>`
-- Demo video: `<URL>`
-- Deployed app: `<URL>`
-
+Code and synthetic data: MIT · Team-created photos and recordings: CC BY 4.0 · Tariff values: illustrative
+defaults in `.env.example` (`<cite your state's published tariff if you change them>`).

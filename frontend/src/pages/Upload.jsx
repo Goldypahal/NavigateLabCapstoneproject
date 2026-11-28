@@ -70,9 +70,10 @@ function FileDropZone({ label, accept, icon: Icon, onFile, hint }) {
 
 function StatusBadge({ msg, type }) {
   if (!msg) return null
+  const tone = type === 'error' ? 'bg-red-50 text-red-700'
+    : type === 'warn' ? 'bg-amber-50 text-amber-800' : 'bg-green-50 text-green-700'
   return (
-    <div className={`flex items-start gap-2 p-3 rounded-lg text-sm mt-3
-      ${type === 'error' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>
+    <div className={`flex items-start gap-2 p-3 rounded-lg text-sm mt-3 ${tone}`}>
       {type === 'error' ? <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" /> : <CheckCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />}
       <span>{msg}</span>
     </div>
@@ -90,6 +91,7 @@ export default function UploadPage({ uploadId, setUploadId, track, setTrack }) {
   const [evDate, setEvDate] = useState(new Date().toISOString().split('T')[0])
   const [evShift, setEvShift] = useState('night')
   const [evEquipment, setEvEquipment] = useState('')
+  const [noteText, setNoteText] = useState('')
 
   async function handleCSV(file, targetTrack) {
     setLoading(true)
@@ -115,27 +117,33 @@ export default function UploadPage({ uploadId, setUploadId, track, setTrack }) {
     setLoading(false)
   }
 
-  async function handleEvidence(file) {
+  async function handleEvidence(file, text) {
     if (!currentUploadId) {
       setEvidenceStatuses(prev => [...prev, { msg: 'Upload a CSV first to establish an Upload session.', type: 'error' }])
       return
     }
+    const label = file ? file.name : 'typed note'
     try {
       const res = await uploadEvidence(file, currentUploadId, {
         date: evDate,
         shift: evShift,
         equipment: evEquipment.trim() || undefined,
+        text: text || undefined,
       })
-      const warn = res.low_confidence_fields.length
-        ? ` ⚠ Low confidence: ${res.low_confidence_fields.join(', ')}`
-        : ''
+      const needsReview = res.low_confidence_fields.length > 0 || /failed|could not|offline|manually/i.test(res.message)
       setEvidenceStatuses(prev => [...prev, {
-        msg: `✓ ${res.source_id} (${evShift || 'any'} shift, ${evEquipment || 'general'}) — ${file.name}${warn}`,
-        type: res.low_confidence_fields.length ? 'warn' : 'success'
+        msg: `${res.source_id} · ${label} (${evShift || 'any'} shift, ${evEquipment || 'general'}) — ${res.message}`,
+        type: needsReview ? 'warn' : 'success',
       }])
     } catch (e) {
-      setEvidenceStatuses(prev => [...prev, { msg: `Failed: ${file.name} — ${e.message}`, type: 'error' }])
+      setEvidenceStatuses(prev => [...prev, { msg: `Failed: ${label} — ${e.response?.data?.detail || e.message}`, type: 'error' }])
     }
+  }
+
+  async function handleNote() {
+    if (!noteText.trim()) return
+    await handleEvidence(null, noteText.trim())
+    setNoteText('')
   }
 
   return (
@@ -257,16 +265,34 @@ export default function UploadPage({ uploadId, setUploadId, track, setTrack }) {
             label="Inspection Sheets / Nameplates"
             accept="image/*"
             icon={Image}
-            onFile={handleEvidence}
+            onFile={f => handleEvidence(f)}
             hint="JPEG, PNG, WebP · handwritten sheets"
           />
           <FileDropZone
             label="Operator Voice Notes"
             accept="audio/*"
             icon={Mic}
-            onFile={handleEvidence}
+            onFile={f => handleEvidence(f)}
             hint="WAV, MP3, M4A · timestamped transcription"
           />
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-gray-600 mb-1">
+            Typed note (shift log entry, or what a photo / recording says if it could not be read)
+          </label>
+          <textarea
+            value={noteText}
+            onChange={e => setNoteText(e.target.value)}
+            rows={3}
+            placeholder="e.g. Compressor kept running during the break; air line near Line 2 hissing."
+            className="w-full border rounded-lg px-3 py-2 text-sm"
+          />
+          <div className="flex justify-end mt-2">
+            <button className="btn-secondary text-sm" onClick={handleNote} disabled={!noteText.trim()}>
+              Add note as evidence
+            </button>
+          </div>
         </div>
         {evidenceStatuses.map((s, i) => (
           <StatusBadge key={i} msg={s.msg} type={s.type} />

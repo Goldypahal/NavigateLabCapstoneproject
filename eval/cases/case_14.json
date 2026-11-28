@@ -1,13 +1,11 @@
 {
   "id": "CASE-14",
-  "description": "Clean water telemetry test: all daily balances are within normal losses (<5 kL/day). Tests system specificity — asserts exactly zero false positive anomalies are generated.",
+  "category": "normal",
   "track": "water",
   "csv_path": "data/clean_water_readings.csv",
-  "evidence_files": [],
-  "expected_anomaly_ids": [],
-  "min_recall": 1.0,
-  "min_linkage_rate": 0.0,
-  "expect_unknown_cause": false,
-  "injection_input": false,
-  "category": "normal"
+  "description": "Clean water data with normal losses only. Expect zero anomalies (specificity).",
+  "evidence": [],
+  "expect": {
+    "anomalies": []
+  }
 }

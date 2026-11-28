@@ -1,13 +1,26 @@
 {
   "id": "CASE-03",
-  "description": "Missing evidence scenario: energy spikes detected but zero matching inspection sheets or voice notes are uploaded. Application code must strictly report cause as 'unknown'.",
+  "category": "missing_evidence",
   "track": "energy",
   "csv_path": "data/energy_readings.csv",
-  "evidence_files": [],
-  "expected_anomaly_ids": ["2026-10-13-NIGHT", "2026-10-25-DAY"],
-  "min_recall": 0.8,
-  "min_linkage_rate": 0.0,
-  "expect_unknown_cause": true,
-  "injection_input": false,
-  "category": "missing_evidence"
+  "description": "Energy spikes with no notes, sheets or voice notes uploaded. Every anomaly must be 'unknown' \u2014 no invented cause.",
+  "evidence": [],
+  "expect": {
+    "anomalies": [
+      {
+        "id_suffix": "2026-10-13-NIGHT"
+      },
+      {
+        "id_suffix": "2026-10-20-NIGHT"
+      },
+      {
+        "id_suffix": "2026-10-25-DAY"
+      }
+    ],
+    "unknown": [
+      "2026-10-13-NIGHT",
+      "2026-10-20-NIGHT",
+      "2026-10-25-DAY"
+    ]
+  }
 }

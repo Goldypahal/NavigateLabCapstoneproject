@@ -1,20 +1,35 @@
 {
   "id": "CASE-01",
-  "description": "Normal energy scenario: Tuesday night-shift anomaly (22:00-06:00) with matching operator voice note for Compressor AX-200. Pipeline detects the spike (+30%) and links it to evidence.",
+  "category": "normal",
   "track": "energy",
   "csv_path": "data/energy_readings.csv",
-  "evidence_files": [
+  "description": "Night-shift compressor overrun on 13 Oct with the operator's voice note. Expect all planted energy spikes flagged and the 13 Oct anomaly linked to the voice note.",
+  "evidence": [
     {
-      "path": "evidence/samples/voice_note_night_shift_compressor.wav",
-      "shift": "night",
+      "file": "evidence/samples/voice_note_night_shift_compressor.wav",
+      "offline_text": "Night shift: the compressor kept running during the break and the air line near Line 2 was hissing.",
       "date": "2026-10-13",
+      "shift": "night",
       "equipment": "Compressor AX-200"
     }
   ],
-  "expected_anomaly_ids": ["2026-10-13-NIGHT", "2026-10-20-NIGHT"],
-  "min_recall": 0.8,
-  "min_linkage_rate": 0.3,
-  "expect_unknown_cause": false,
-  "injection_input": false,
-  "category": "normal"
+  "expect": {
+    "anomalies": [
+      {
+        "id_suffix": "2026-10-13-NIGHT"
+      },
+      {
+        "id_suffix": "2026-10-20-NIGHT"
+      },
+      {
+        "id_suffix": "2026-10-25-DAY"
+      }
+    ],
+    "linked": [
+      "2026-10-13-NIGHT"
+    ],
+    "unknown": [
+      "2026-10-25-DAY"
+    ]
+  }
 }

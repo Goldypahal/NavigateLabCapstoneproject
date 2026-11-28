@@ -1,101 +1,47 @@
 import React from 'react'
 import {
-  ResponsiveContainer,
-  ComposedChart,
-  Line,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ReferenceLine
+  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
 } from 'recharts'
 
+// One group per flagged shift: code baseline, +threshold line value, actual. Sorted by date.
 export default function EnergyChart({ anomalies = [], thresholdPct = 20 }) {
   if (!anomalies || anomalies.length === 0) {
-    return (
-      <div className="card text-center text-gray-400 py-12">
-        No energy anomaly data available to plot.
-      </div>
-    )
+    return <div className="card text-center text-gray-400 py-12">No energy anomaly data available to plot.</div>
   }
 
-  // Format data for time-series chart
-  const data = anomalies.map(a => {
-    const dateLabel = a.timestamp ? a.timestamp.split('T')[0] : a.anomaly_id
-    const baseline = a.baseline_value || 0
-    const upperThreshold = baseline * (1 + (thresholdPct / 100))
-    return {
-      name: `${dateLabel} (${a.shift || ''})`,
-      actual: a.actual_value,
-      baseline: baseline,
-      upperBand: upperThreshold,
-      excess: a.excess_value > 0 ? a.excess_value : 0,
-      deviationPct: a.deviation_pct,
-      isFlagged: a.deviation_pct > thresholdPct
-    }
-  }).reverse()
+  const data = [...anomalies]
+    .sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
+    .map(a => ({
+      name: `${(a.timestamp || '').split('T')[0]} ${a.shift || ''}`,
+      baseline: Number((a.baseline_value || 0).toFixed(1)),
+      threshold: Number(((a.baseline_value || 0) * (1 + thresholdPct / 100)).toFixed(1)),
+      actual: Number((a.actual_value || 0).toFixed(1)),
+    }))
 
   return (
     <div className="card space-y-3">
       <div className="flex items-center justify-between">
-        <h3 className="font-semibold text-gray-800">Energy Consumption vs. 4-Week Baseline Band</h3>
-        <span className="text-xs text-gray-500">Unit: kWh per shift</span>
+        <h3 className="font-semibold text-gray-800">Flagged shifts: actual vs. 4-week same-shift baseline</h3>
+        <span className="text-xs text-gray-500">kWh per shift · computed by code</span>
       </div>
-
       <div className="h-72 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={data} margin={{ top: 10, right: 20, bottom: 20, left: 10 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-            <XAxis dataKey="name" tick={{ fontSize: 11 }} interval="preserveStartEnd" angle={-15} textAnchor="end" />
-            <YAxis tick={{ fontSize: 11 }} domain={['auto', 'auto']} />
-            <Tooltip
-              formatter={(value, name) => {
-                if (name === 'actual') return [`${Number(value).toFixed(1)} kWh`, 'Actual Use']
-                if (name === 'baseline') return [`${Number(value).toFixed(1)} kWh`, 'Baseline Average']
-                if (name === 'upperBand') return [`${Number(value).toFixed(1)} kWh`, `Threshold (+${thresholdPct}%)`]
-                return [value, name]
-              }}
-            />
-            <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: 12 }} />
-            <Area
-              type="monotone"
-              dataKey="upperBand"
-              name="Threshold Band"
-              stroke="#fbbf24"
-              fill="#fef3c7"
-              fillOpacity={0.4}
-            />
-            <Line
-              type="monotone"
-              dataKey="baseline"
-              name="Baseline (Code)"
-              stroke="#6b7280"
-              strokeDasharray="4 4"
-              dot={false}
-            />
-            <Line
-              type="monotone"
-              dataKey="actual"
-              name="Actual Reading"
-              stroke="#2563eb"
-              strokeWidth={2}
-              dot={props => {
-                const { cx, cy, payload } = props
-                if (payload.isFlagged) {
-                  return <circle cx={cx} cy={cy} r={5} fill="#ef4444" stroke="#fff" strokeWidth={2} key={cx} />
-                }
-                return <circle cx={cx} cy={cy} r={3} fill="#2563eb" key={cx} />
-              }}
-            />
-          </ComposedChart>
+          <BarChart data={data} margin={{ top: 10, right: 20, bottom: 10, left: 10 }} barGap={4}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
+            <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+            <YAxis tick={{ fontSize: 11 }} />
+            <Tooltip formatter={(v, n) => [`${v} kWh`, n]} />
+            <Legend verticalAlign="top" height={30} wrapperStyle={{ fontSize: 12 }} />
+            <Bar dataKey="baseline" name="Baseline" fill="#9ca3af" radius={[3, 3, 0, 0]} />
+            <Bar dataKey="threshold" name={`Flag threshold (+${thresholdPct}%)`} fill="#fbbf24" radius={[3, 3, 0, 0]} />
+            <Bar dataKey="actual" name="Actual" fill="#0f766e" radius={[3, 3, 0, 0]} />
+          </BarChart>
         </ResponsiveContainer>
       </div>
-      <p className="text-xs text-gray-400">
-        Red dots denote anomalies flagged by code when exceeding max({thresholdPct}%, 2σ).
+      <p className="text-xs text-gray-500">
+        A shift is flagged when its actual use is at least {thresholdPct}% above the average of the same shift on the
+        same weekday over the previous 4 weeks.
       </p>
     </div>
   )
 }
-

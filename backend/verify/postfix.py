@@ -89,7 +89,7 @@ def verify_energy_fix(
     postfix_avg = float(postfix_shift["kwh"].mean())
     value_saved = round(mean_kwh - postfix_avg, 3)
     pct_change = round((postfix_avg - mean_kwh) / mean_kwh * 100, 2) if mean_kwh > 0 else 0.0
-    cost_est = estimate_energy_cost(max(value_saved, 0))
+    cost_est = estimate_energy_cost(max(value_saved, 0), shift=shift_norm)
 
     verdict = "improved" if pct_change < -5 else ("worsened" if pct_change > 5 else "no_change")
 

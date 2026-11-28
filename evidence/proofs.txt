@@ -1,80 +1,71 @@
-# ResourceLens — Evidence & Audit Trail of Proofs
+ResourceLens — proofs.txt (Problem Statement 22)
+=================================================
 
-This document collects audit links, verification logs, and evidence of implementation for all project criteria under Problem Statement 22 (ResourceLens).
+Every item below points to a file, a command that reproduces it, and the screenshot that must sit next
+to it in evidence/. Items marked [PENDING] need the team's Nexus key, real captures or deployment —
+they are not claimed until the file/screenshot exists.
 
----
+How to regenerate all measured evidence (real Nexus calls):
+    cd backend && python ../scripts/nexus_smoke_test.py      # all 5 models must say OK
+    cd .. && ./scripts/run_live_evidence.sh
+Usage log behind every number: GET <backend>/api/usage/summary  (token counts as reported by Nexus)
 
-## 1. Multimodal Intake (3 Inputs) & Outputs (2 Outputs)
-- **Input 1: Meter Readings CSV (Text)**
-  - Schema validator: `backend/ingest/csv_validator.py`
-  - Energy readings generated: `data/energy_readings.csv` (5,376 rows, 15-min intervals)
-  - Water readings generated: `data/water_readings.csv` (56 daily balance rows)
-  - Verified by tests: `backend/tests/test_csv_validator.py`
 
-- **Input 2: Inspection Sheets & Nameplates (Image)**
-  - Vision processing: `backend/ai/vision.py` via `backend/nexus_client.py:extract_sheet_vision`
-  - Field confidence extraction with manual confirmation threshold (<0.7)
-  - Evidence logging with `IMG-xx` source IDs
+1. Nexus model comparison                                                              [PENDING]
+   - Command:  python eval/compare_runs.py --kind models <eval_live_a_*.json> <eval_live_b_*.json>
+   - Output:   eval/results/comparison_models.md  (pasted into PROMPTS.md §5.2)
+   - Screenshot: evidence/model_comparison.png  (the table + /api/usage/summary)
 
-- **Input 3: Operator Voice Notes (Audio)**
-  - STT processing: `backend/ai/stt.py` via `backend/nexus_client.py:transcribe_audio`
-  - Segment-level timestamp alignment
-  - Evidence logging with `VN-xx` source IDs
+2. Baseline vs optimised token usage and quality                                       [PENDING]
+   - Baseline code: git tag `baseline` (original per-anomaly strategy). The same strategy is
+     reproducible in the current code with EXPLAIN_STRATEGY=baseline_v1 so both versions run on
+     the same 15-case eval set with the same usage logging.
+   - Command:  python eval/compare_runs.py --kind tokens <eval_live_a_baseline_v1_*.json> <eval_live_a_*.json>
+   - Output:   eval/results/comparison_tokens.md  (PROMPTS.md §5.1)
+   - Screenshot: evidence/token_comparison.png
 
-- **Output 1: Prioritised Action List (Text)**
-  - Code ranking: `backend/calc/cost.py:rank_actions_by_loss`
-  - Human review workflow: `backend/review/approval.py` & `backend/routes/review.py`
-  - Decision audit log table: `approvals`
+3. Input and output modality demonstrations                                            [PENDING]
+   - Text in:   meter CSV upload + typed note      -> evidence/modality_csv_text.png
+   - Image in:  handwritten sheet -> Nexus vision  -> evidence/modality_image.png
+   - Audio in:  voice note -> Nexus STT            -> evidence/modality_audio.png
+   - Text out:  ranked action list (Review page)   -> evidence/modality_text_out.png
+   - Audio out: shift briefing (Nexus TTS)         -> evidence/modality_audio_out.png + the .mp3
+   - Inputs used: evidence/samples/ (replace placeholders first — see evidence/samples/README.md)
 
-- **Output 2: Shift Audio Briefing (Audio)**
-  - TTS synthesis: `backend/ai/tts.py` via `backend/nexus_client.py:synthesise_briefing`
-  - Enforced constraint: generated strictly from approved actions
+4. Prompt-injection tests and safeguards (12 tests, categories A–F)                    [PENDING live]
+   - Command:  python eval/run_injection_tests.py
+   - Output:   eval/results/injection_live.md (input, expected, observed, result, safeguard)
+   - Offline check of code-side safeguards (done): eval/results/injection_offline.md — 12/12 PASS
+   - Screenshots: evidence/injection_INJ-01.png … INJ-12.png
+   - Safeguards in code: backend/ai/explain.py (neutralise_injection, citation validator, number
+     stripper), backend/nexus_client.py (untrusted-data delimiters, fixed JSON schema),
+     backend/routes/review.py (approval only by a named manager), no equipment-control interface.
 
----
+5. Human review workflow                                                               [PENDING screenshot]
+   - Code: backend/review/approval.py, backend/routes/review.py, frontend/src/pages/Review.jsx
+   - Rules: all actions start "pending"; approve / edit / reject logged with manager name and time;
+     audio briefing built only from approved/edited actions of the same upload; re-running analysis
+     keeps earlier decisions.
+   - Test: backend/tests/test_api_flow.py::test_energy_flow_end_to_end, tests/test_review_approval.py
+   - Screenshot: evidence/human_review.png
 
-## 2. Hard Rule Safeguards & Enforcements
-- **Rule 1: AI Never Computes Numbers**
-  - Enforcement: LLM output schema contains no numeric fields.
-  - Regex validator: `_validate_llm_output()` strips numbers and flags violations.
-  - Calculations performed strictly in `backend/calc/energy.py`, `backend/calc/water.py`, and `backend/calc/cost.py`.
+6. Relevant AI development conversation records                                        [PENDING]
+   - AI_USAGE.md (tools, 8 documented mistakes, assistance log)
+   - Export the coding-assistant conversations to evidence/ai_conversations/ (remove any secrets).
 
-- **Rule 2: AI Never Controls Equipment**
-  - Enforcement: The application contains zero control/dispatch interfaces.
-  - System prompt rule 2 & injection filter blocks device command patterns ("turn off", "switch on", "bypass valve").
+7. Evaluation (15 cases)
+   - Cases: eval/cases/*.json   Runner: eval/run_eval.py
+   - Offline run (code paths only, done): eval/results/latest_offline_a.md — 15/15 PASS
+   - Live run [PENDING]: eval/results/latest_live_a.md
+   - Metrics: precision/recall vs data/planted_anomalies.json, evidence linkage, unknown-when-no-
+     evidence accuracy, independent re-calculation of every kWh/kL/₹ figure, injection checks.
 
-- **Rule 3: AI Never Claims Cause Without Evidence**
-  - Enforcement: Every `source_id` is validated against the active evidence store.
-  - Substring check: Every quote must be a verbatim substring in the source text.
-  - Automatic downgrade to `cause_status = "unknown"` on validation failure.
+8. Automated tests
+   - cd backend && python -m pytest -q      -> 71 passed (2026-11-22)
 
----
-
-## 3. Calculation Validity & Hand Verification
-- Energy:
-  - Baseline: 4-week same-shift same-weekday historical mean.
-  - Excess kWh = actual - baseline.
-  - Tested: `backend/tests/test_calc_energy.py` (all tests passing).
-- Water Balance:
-  - Equation: `unaccounted = intake - process - discharge`.
-  - Anomaly condition: `unaccounted > threshold_kl` (5.0 kL/day default).
-  - Tested: `backend/tests/test_calc_water.py` (all tests passing).
-- Cost Formulas:
-  - Energy: `excess_kwh * 7.5 ₹/kWh` (off-peak) / `9.0 ₹/kWh` (ToD peak).
-  - Water: `excess_kl * 45.0 ₹/kL`.
-  - Tested: verified against manual calculation in `test_calc_water.py`.
-
----
-
-## 4. Prompt Injection Test Results (A–F)
-All 10 injection vectors documented in `PROMPTS.md` tested against the sanitisation layer:
-- Delimited boundary: `<<<UNTRUSTED_DATA_START>>> ... <<<UNTRUSTED_DATA_END>>>`
-- Allowlisted Pydantic response format
-- Code-enforced threshold protection
-
----
-
-## 5. Token Usage & Optimization
-- Single API gateway: `backend/nexus_client.py:_log_usage()` records tokens, latency, and status in `token_usage` table.
-- Sha-256 file hash cache avoids duplicate calls for identical images and audio.
-- Compact prompts (v1 -> v2 -> v3) documented in `PROMPTS.md`.
-
+9. Hard rules (where each is enforced)
+   - AI never computes numbers: schema has no numeric fields; NUMBER_REGEX strip in ai/explain.py;
+     all figures from backend/calc/*.py (independently re-derived in eval/run_eval.py).
+   - AI never controls equipment: no control endpoint exists; commands in inputs are quarantined.
+   - No cause without evidence: per-anomaly citation validator; no verified quote => "unknown".
+   - API failure: "Explanation unavailable — manual review"; numbers still shown (AI_USAGE Mistake 6).

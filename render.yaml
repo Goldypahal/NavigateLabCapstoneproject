@@ -1,0 +1,34 @@
+# Render Blueprint for the ResourceLens backend (https://render.com → New → Blueprint → this repo)
+# Secrets marked sync:false are entered in the Render dashboard, never committed.
+services:
+  - type: web
+    name: resourcelens-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        value: sqlite:///./resourcelens.db   # resets on redeploy; fine for the demo
+      - key: NEXUS_API_KEY
+        sync: false
+      - key: NEXUS_BASE_URL
+        sync: false
+      - key: NEXUS_VISION_MODEL
+        sync: false
+      - key: NEXUS_STT_MODEL
+        sync: false
+      - key: NEXUS_LLM_A
+        sync: false
+      - key: NEXUS_LLM_B
+        sync: false
+      - key: NEXUS_TTS_MODEL
+        sync: false
+      - key: FRONTEND_URL
+        sync: false          # e.g. https://resourcelens.vercel.app

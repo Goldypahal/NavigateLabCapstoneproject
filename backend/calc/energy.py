@@ -181,13 +181,18 @@ def run_energy_analysis(
     if historical_df is not None and not historical_df.empty:
         hdf = historical_df.copy()
         hdf["timestamp"] = pd.to_datetime(hdf["timestamp"])
+        # The same period may have been uploaded several times: keep one reading per
+        # timestamp, otherwise the shift totals below would be summed twice and the
+        # baseline inflated (a re-upload then found 0 anomalies).
+        hdf = hdf.drop_duplicates(subset=["timestamp"], keep="last")
         h_info = [get_shift_assignment(pd.Timestamp(t)) for t in hdf["timestamp"]]
         hdf["shift_date"] = [h[0] for h in h_info]
         hdf["shift"] = [h[1] for h in h_info]
         hdf["weekday"] = [h[2] for h in h_info]
         h_agg = hdf.groupby(["shift_date", "shift", "weekday"])["kwh"].sum().reset_index()
         h_agg["timestamp"] = h_agg.apply(_assign_rep_ts, axis=1)
-        df_for_baseline = pd.concat([h_agg, shift_agg]).drop_duplicates(subset=["shift_date", "shift"]).sort_values("timestamp")
+        # current upload wins where it overlaps the history
+        df_for_baseline = pd.concat([shift_agg, h_agg]).drop_duplicates(subset=["shift_date", "shift"], keep="first").sort_values("timestamp")
     else:
         df_for_baseline = shift_agg
 

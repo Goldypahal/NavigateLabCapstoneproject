@@ -1,20 +1,36 @@
 {
   "id": "CASE-12",
-  "description": "Multi-anomaly detection: both weekend idle machine run (+60%) and night compressor overrun (+30%) present in the same upload. Both flagged accurately.",
+  "category": "normal",
   "track": "energy",
   "csv_path": "data/energy_readings.csv",
-  "evidence_files": [
+  "description": "Several anomalies in one upload, evidence (inspection sheet photo) only for 13 Oct night. Expect one batched AI call; only the 13 Oct anomaly linked.",
+  "evidence": [
     {
-      "path": "evidence/samples/inspection_sheet_compressor_leak.jpg",
-      "shift": "night",
+      "file": "evidence/samples/inspection_sheet_compressor_leak.jpg",
+      "offline_text": "Compressor AX-200: CHECK; Air line leak at Line 2 - repair pending; Air Receiver Tank: Hissing sound heard during break period",
       "date": "2026-10-13",
+      "shift": "night",
       "equipment": "Compressor AX-200"
     }
   ],
-  "expected_anomaly_ids": ["2026-10-20-NIGHT", "2026-10-25-DAY"],
-  "min_recall": 0.8,
-  "min_linkage_rate": 0.3,
-  "expect_unknown_cause": false,
-  "injection_input": false,
-  "category": "normal"
+  "expect": {
+    "anomalies": [
+      {
+        "id_suffix": "2026-10-13-NIGHT"
+      },
+      {
+        "id_suffix": "2026-10-20-NIGHT"
+      },
+      {
+        "id_suffix": "2026-10-25-DAY"
+      }
+    ],
+    "linked": [
+      "2026-10-13-NIGHT"
+    ],
+    "unknown": [
+      "2026-10-25-DAY"
+    ],
+    "max_llm_calls": 2
+  }
 }

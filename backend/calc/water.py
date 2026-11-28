@@ -108,7 +108,7 @@ def run_water_analysis(
         elif "timestamp" in hdf.columns:
             hdf["date"] = pd.to_datetime(hdf["timestamp"]).dt.date
         hdf["unaccounted_kl"] = hdf.apply(compute_water_balance, axis=1)
-        df_for_baseline = pd.concat([hdf, df]).drop_duplicates(subset=["date"]).sort_values("date").reset_index(drop=True)
+        df_for_baseline = pd.concat([df, hdf]).drop_duplicates(subset=["date"], keep="first").sort_values("date").reset_index(drop=True)
     else:
         df_for_baseline = df
 

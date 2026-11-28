@@ -130,19 +130,27 @@ def generate_briefing(upload_id: str, language: str = "en", db: Session = Depend
     except RuntimeError as e:
         raise HTTPException(502, f"TTS service error: {e}")
 
-    audio_path = AUDIO_DIR / f"{upload_id}_briefing.mp3"
+    for old in AUDIO_DIR.glob(f"{upload_id}_briefing.*"):
+        old.unlink()
+    ext = "wav" if tts_result.format == "wav" else "mp3"
+    audio_path = AUDIO_DIR / f"{upload_id}_briefing.{ext}"
     audio_path.write_bytes(tts_result.audio_bytes)
 
-    return {"message": "Briefing generated.", "audio_url": f"/api/review/{upload_id}/briefing/audio"}
+    msg = "Briefing generated."
+    if settings.NEXUS_OFFLINE_MOCK:
+        msg += " Offline mode: the audio is a silent placeholder."
+    return {"message": msg, "text": text, "audio_url": f"/api/review/{upload_id}/briefing/audio"}
 
 
 @router.get("/{upload_id}/briefing/audio")
 def download_briefing(upload_id: str):
     """Download the generated briefing MP3."""
-    audio_path = AUDIO_DIR / f"{upload_id}_briefing.mp3"
-    if not audio_path.exists():
+    matches = sorted(AUDIO_DIR.glob(f"{upload_id}_briefing.*"))
+    if not matches:
         raise HTTPException(404, "Briefing not generated yet. POST to /briefing first.")
-    return FileResponse(str(audio_path), media_type="audio/mpeg", filename="shift_briefing.mp3")
+    audio_path = matches[0]
+    media = "audio/wav" if audio_path.suffix == ".wav" else "audio/mpeg"
+    return FileResponse(str(audio_path), media_type=media, filename=f"shift_briefing{audio_path.suffix}")
 
 
 @router.get("/{upload_id}/briefing/text")

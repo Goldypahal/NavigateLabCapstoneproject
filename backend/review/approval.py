@@ -53,7 +53,7 @@ def apply_review_decision(db: Session, decision: ReviewDecision) -> Action:
         decision=decision.decision,
         edited_text=action.edited_text if decision.decision == "edited" else None,
         notes=decision.notes,
-        decided_at=datetime.datetime.utcnow(),
+        decided_at=datetime.datetime.now(datetime.timezone.utc),
     )
     db.add(approval)
     db.commit()

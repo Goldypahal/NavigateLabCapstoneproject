@@ -16,6 +16,7 @@ from routes.upload import router as upload_router
 from routes.analysis import router as analysis_router
 from routes.review import router as review_router
 from routes.verify import router as verify_router
+from routes.usage import router as usage_router
 from config import settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s — %(message)s")
@@ -41,7 +42,9 @@ app = FastAPI(
 # CORS — allow the React frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.FRONTEND_URL, "http://localhost:5173", "http://localhost:3000"],
+    # FRONTEND_URL may hold several comma-separated origins (e.g. local + deployed)
+    allow_origins=[o.strip() for o in settings.FRONTEND_URL.split(",") if o.strip()]
+    + ["http://localhost:5173", "http://localhost:3000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -52,6 +55,7 @@ app.include_router(upload_router)
 app.include_router(analysis_router)
 app.include_router(review_router)
 app.include_router(verify_router)
+app.include_router(usage_router)
 
 
 @app.get("/health")

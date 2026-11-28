@@ -33,8 +33,8 @@ router = APIRouter(prefix="/api/upload", tags=["upload"])
 UPLOAD_DIR = Path("uploads")
 UPLOAD_DIR.mkdir(exist_ok=True)
 
-ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
-ALLOWED_AUDIO_TYPES = {"audio/wav", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm"}
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+ALLOWED_AUDIO_TYPES = {"audio/wav", "audio/x-wav", "audio/wave", "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/ogg", "audio/webm"}
 MAX_FILE_SIZE = 50 * 1024 * 1024   # 50 MB
 
 
@@ -138,77 +138,98 @@ async def upload_csv(
 
 @router.post("/evidence", response_model=UploadEvidenceResponse)
 async def upload_evidence(
-    file: UploadFile = File(...),
     upload_id: str = Form(...),
+    file: Optional[UploadFile] = File(None),
+    text: Optional[str] = Form(None),
     date: Optional[str] = Form(None),
     shift: Optional[str] = Form(None),
     equipment: Optional[str] = Form(None),
     db: Session = Depends(get_db),
 ):
-    """Upload an image (inspection sheet/nameplate) or audio (voice note)."""
-    content_type = file.content_type or ""
-    content = await file.read()
+    """
+    Add evidence to an upload:
+      - an image (inspection sheet / nameplate) -> Nexus vision
+      - an audio voice note                     -> Nexus speech-to-text
+      - typed text (manual note, or a manual correction when a photo/recording
+        could not be read). Text sent together with a file is stored with that
+        file's evidence and takes priority over the AI reading.
+    """
+    if not db.query(Reading).filter(Reading.upload_id == upload_id).first():
+        raise HTTPException(404, f"Unknown upload_id={upload_id}. Upload a meter CSV first.")
+    if file is None and not (text and text.strip()):
+        raise HTTPException(400, "Provide an image/audio file or a typed note.")
+    if shift and shift not in ("day", "evening", "night"):
+        raise HTTPException(400, "shift must be one of: day, evening, night")
 
-    if len(content) > MAX_FILE_SIZE:
-        raise HTTPException(413, "File too large (max 50 MB)")
-
-    if content_type in ALLOWED_IMAGE_TYPES:
-        evidence_type = "image"
-    elif content_type in ALLOWED_AUDIO_TYPES:
-        evidence_type = "audio"
+    manual_text = (text or "").strip()[:5000]
+    content = b""
+    if file is not None:
+        content_type = file.content_type or ""
+        content = await file.read()
+        if len(content) > MAX_FILE_SIZE:
+            raise HTTPException(413, "File too large (max 50 MB)")
+        if content_type in ALLOWED_IMAGE_TYPES:
+            evidence_type = "image"
+        elif content_type in ALLOWED_AUDIO_TYPES:
+            evidence_type = "audio"
+        else:
+            raise HTTPException(
+                400,
+                f"Unsupported file type: {content_type}. Upload JPEG/PNG/WebP images or WAV/MP3/M4A/OGG/WebM audio.",
+            )
     else:
-        raise HTTPException(
-            400,
-            f"Unsupported file type: {content_type}. Upload JPEG/PNG/WebP for images or WAV/MP3/M4A for audio.",
-        )
+        evidence_type = "text"
 
     source_id = _next_source_id(db, evidence_type)
 
-    # Sanitize filename against path traversal attacks (e.g. ../../etc/passwd)
-    clean_filename = Path(file.filename or f"evidence_{source_id}").name
-    clean_filename = "".join(c for c in clean_filename if c.isalnum() or c in "._- ")
-    safe_name = f"{source_id}_{clean_filename}"
-    save_path = (UPLOAD_DIR / safe_name).resolve()
-    if not str(save_path).startswith(str(UPLOAD_DIR.resolve())):
-        raise HTTPException(400, "Invalid filename: path traversal attempt blocked")
+    stored_name = None
+    if file is not None:
+        # Sanitize filename against path traversal (e.g. ../../etc/passwd)
+        clean_filename = Path(file.filename or f"evidence_{source_id}").name
+        clean_filename = "".join(c for c in clean_filename if c.isalnum() or c in "._- ")
+        stored_name = f"{source_id}_{clean_filename}"
+        save_path = (UPLOAD_DIR / stored_name).resolve()
+        if not str(save_path).startswith(str(UPLOAD_DIR.resolve())):
+            raise HTTPException(400, "Invalid filename: path traversal attempt blocked")
+        async with aiofiles.open(save_path, "wb") as f:
+            await f.write(content)
 
-    async with aiofiles.open(save_path, "wb") as f:
-        await f.write(content)
-
-    # Call Nexus AI
     low_conf_fields: list[str] = []
-    transcript = None
-    segments_json = None
-    fields_json = None
-    confidence_json = None
-    text_content = ""
+    transcript = segments_json = fields_json = confidence_json = None
+    ai_text = ""
+    ai_error = None
 
     if evidence_type == "image":
         vision_result = nc.extract_sheet_vision(content, task_hint="inspection_sheet")
         fields_json = json.dumps(vision_result.fields)
         confidence_json = json.dumps(vision_result.confidence)
         low_conf_fields = vision_result.low_confidence_fields
-        text_content = " ".join(str(v) for v in vision_result.fields.values())
-
+        # Only confidently-read fields become evidence; low-confidence fields stay
+        # "unverified" until the manager types them in (never guess from unreadable text).
+        confident = {k: v for k, v in vision_result.fields.items() if k not in set(low_conf_fields)}
+        ai_text = "; ".join(f"{k}: {v}" for k, v in confident.items())
+        ai_error = vision_result.error
     elif evidence_type == "audio":
         stt_result = nc.transcribe_audio(content)
         transcript = stt_result.transcript
         segments_json = json.dumps(stt_result.segments)
-        text_content = stt_result.transcript
+        ai_text = stt_result.transcript
+        ai_error = stt_result.error
 
-    # Parse date
+    text_content = manual_text or ai_text
+
     parsed_date = None
     if date:
         try:
             parsed_date = datetime.datetime.fromisoformat(date)
         except Exception:
-            pass
+            raise HTTPException(400, "date must be YYYY-MM-DD")
 
     evidence = Evidence(
         source_id=source_id,
         upload_id=upload_id,
         evidence_type=evidence_type,
-        filename=file.filename,
+        filename=(file.filename if file is not None else None),
         date=parsed_date,
         shift=shift,
         equipment=equipment,
@@ -222,15 +243,22 @@ async def upload_evidence(
     db.add(evidence)
     db.commit()
 
+    label = {"image": "Image", "audio": "Voice note", "text": "Typed note"}[evidence_type]
+    msg = f"{label} stored as {source_id}."
+    if manual_text and evidence_type != "text":
+        msg += " Your typed text is used instead of the AI reading."
+    elif ai_error:
+        msg += f" {ai_error}"
+    elif evidence_type != "text" and not ai_text:
+        msg += " Nothing could be read — please type the content manually."
+    if low_conf_fields:
+        msg += f" {len(low_conf_fields)} fields need manual review."
+
     return UploadEvidenceResponse(
         source_id=source_id,
         upload_id=upload_id,
         evidence_type=evidence_type,
-        filename=file.filename or "",
+        filename=(file.filename if file is not None else "") or "",
         low_confidence_fields=low_conf_fields,
-        message=(
-            f"{'Image' if evidence_type == 'image' else 'Voice note'} processed as {source_id}."
-            + (f" {len(low_conf_fields)} fields need manual review." if low_conf_fields else "")
-        ),
+        message=msg,
     )
-
