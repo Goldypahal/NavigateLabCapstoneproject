@@ -3,6 +3,7 @@ config.py — Application settings loaded from environment variables.
 """
 
 from functools import lru_cache
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,21 @@ class Settings(BaseSettings):
     NEXUS_LLM_B: str = "claude-haiku-5-5"
     NEXUS_TTS_MODEL: str = "polly-standard"
     NEXUS_TTS_VOICE: str = "Aditi"
+
+    @field_validator(
+        "NEXUS_API_KEY",
+        "NEXUS_BASE_URL",
+        "NEXUS_VISION_MODEL",
+        "NEXUS_STT_MODEL",
+        "NEXUS_LLM_A",
+        "NEXUS_LLM_B",
+        "NEXUS_TTS_MODEL",
+        "NEXUS_TTS_VOICE",
+        mode="before",
+    )
+    @classmethod
+    def _strip_whitespace(cls, v):
+        return v.strip() if isinstance(v, str) else v
     # true = no network calls; AI steps return clearly labelled "offline-mock" output (tests/demo only)
     NEXUS_OFFLINE_MOCK: bool = False
     # 'batched' (optimised, default) or 'baseline_v1' (original strategy, for the token comparison only)
