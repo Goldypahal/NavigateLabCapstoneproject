@@ -11,7 +11,7 @@
 |---|---|
 | Live app | https://navigate-lab-capstoneproject.vercel.app |
 | Backend API / docs | https://resourcelens-api.onrender.com · https://resourcelens-api.onrender.com/docs |
-| Demo video (≤ 3 min) | `<URL>` |
+| Demo video (≤ 3 min) | https://drive.google.com/file/d/1fCTWkTdpzToBZM6WIhMtpKnhdkH6ic5A/view?usp=drive_link |
 | LinkedIn post | https://www.linkedin.com/feed/update/urn:li:ugcPost:7534327266546266112/ |
 | One-page write-up | [project-writeup.pdf](project-writeup.pdf) |
 | Slides (7) | [slides/ResourceLens_Slides.pptx](slides/ResourceLens_Slides.pptx) |
@@ -174,6 +174,15 @@ handles page routing.
 - Vision accuracy depends on photo quality. Low-confidence fields need manual entry.
 - No login: the manager's name is typed, not authenticated.
 - The water balance assumes no internal recycling loops.
+
+## Screenshots (Live Deployed App)
+
+* **Overview Dashboard:** [02_overview_full.png](evidence/screenshots/02_overview_full.png)
+* **Data Ingestion:** [04_data_ingestion.jpg](evidence/screenshots/04_data_ingestion.jpg)
+* **AI Investigation:** [05_ai_investigation.png](evidence/screenshots/05_ai_investigation.png)
+* **Evidence Explorer:** [06_evidence_explorer.jpg](evidence/screenshots/06_evidence_explorer.jpg)
+* **Manager Review:** [07_manager_review.png](evidence/screenshots/07_manager_review.png)
+* **Usage Telemetry & Settings:** [09_usage_and_settings.png](evidence/screenshots/09_usage_and_settings.png)
 
 ## Licences
 

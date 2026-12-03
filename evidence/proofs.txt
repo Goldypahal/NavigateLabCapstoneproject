@@ -24,15 +24,18 @@ Usage log behind every number: GET <backend>/api/usage/summary  (token counts as
    - Output:   eval/results/comparison_tokens.md  (PROMPTS.md §5.1)
    - Screenshot: evidence/token_comparison.png
 
-3. Input and output modality demonstrations                                            [PENDING]
-   - Text in:   meter CSV upload + typed note      -> evidence/modality_csv_text.png
-   - Image in:  handwritten sheet -> Nexus vision  -> evidence/modality_image.png
-   - Audio in:  voice note -> Nexus STT            -> evidence/modality_audio.png
-   - Text out:  ranked action list (Review page)   -> evidence/modality_text_out.png
-   - Audio out: shift briefing (Nexus TTS)         -> evidence/modality_audio_out.png + the .mp3
-   - Inputs used: evidence/samples/ (replace placeholders first — see evidence/samples/README.md)
+3. Input and output modality demonstrations                                            [VERIFIED — UI captures + live E2E]
+   - Text/CSV intake:   evidence/screenshots/04_data_ingestion.jpg
+   - AI Investigation:  evidence/screenshots/05_ai_investigation.png (batched call: 628 in / 361 out tokens)
+   - Evidence linkage:  evidence/screenshots/06_evidence_explorer.jpg (verified citation TXT-01 -> E-*-2026-11-17-NIGHT)
+   - Energy screen:     evidence/screenshots/03_energy_intelligence.png
+   - Overview charts:   evidence/screenshots/02_overview_full.png
+   - Usage telemetry:   evidence/screenshots/09_usage_and_settings.png (live Nexus calls from Render DB)
+   - Verification UI:   evidence/screenshots/08_post_fix_verification.png
+   - Real handwritten captures + TTS MP3 proof: evidence/samples/team_captures/ and eval/results/team_captures_e2e.json
+   - Remaining: live STT audio demonstration awaits upstream Nexus whisper-1 key renewal.
 
-4. Prompt-injection tests and safeguards (12 tests, categories A–F)                    [PENDING live]
+4. Prompt-injection tests and safeguards (12 tests, categories A–F)                    [PENDING screenshots]
    - Command:  python eval/run_injection_tests.py
    - Output:   eval/results/injection_live.md (input, expected, observed, result, safeguard)
    - Offline check of code-side safeguards (done): eval/results/injection_offline.md — 12/12 PASS
@@ -41,13 +44,13 @@ Usage log behind every number: GET <backend>/api/usage/summary  (token counts as
      stripper), backend/nexus_client.py (untrusted-data delimiters, fixed JSON schema),
      backend/routes/review.py (approval only by a named manager), no equipment-control interface.
 
-5. Human review workflow                                                               [PENDING screenshot]
+5. Human review workflow                                                               [VERIFIED — screenshot + E2E]
    - Code: backend/review/approval.py, backend/routes/review.py, frontend/src/pages/Review.jsx
    - Rules: all actions start "pending"; approve / edit / reject logged with manager name and time;
      audio briefing built only from approved/edited actions of the same upload; re-running analysis
      keeps earlier decisions.
    - Test: backend/tests/test_api_flow.py::test_energy_flow_end_to_end, tests/test_review_approval.py
-   - Screenshot: evidence/human_review.png
+   - Screenshot: evidence/screenshots/07_manager_review.png (live UI) and eval/results/team_captures_e2e.json
 
 6. Relevant AI development conversation records                                        [PENDING]
    - AI_USAGE.md (tools, 8 documented mistakes, assistance log)

@@ -18,6 +18,7 @@ TEAM = {
 LINKS = {
     "Live app": "https://navigate-lab-capstoneproject.vercel.app",
     "GitHub": "https://github.com/Goldypahal/NavigateLabCapstoneproject",
+    "Demo video": "https://drive.google.com/file/d/1fCTWkTdpzToBZM6WIhMtpKnhdkH6ic5A/view?usp=drive_link",
     "LinkedIn": "https://www.linkedin.com/feed/update/urn:li:ugcPost:7534327266546266112/",
 }
 # Optional: one measured line from PROMPTS.md section 5.1 once the live run exists, e.g.
