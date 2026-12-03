@@ -18,7 +18,7 @@ TEAM = {
 LINKS = {
     "Live app": "https://navigate-lab-capstoneproject.vercel.app",
     "GitHub": "https://github.com/Goldypahal/NavigateLabCapstoneproject",
-    "Demo video": "<https://...>",
+    "LinkedIn": "https://www.linkedin.com/feed/update/urn:li:ugcPost:7534327266546266112/",
 }
 # Optional: one measured line from PROMPTS.md section 5.1 once the live run exists, e.g.
 # "Batching cut explanation input tokens from 19,000 to 6,000 per 15-case run with equal precision/recall."

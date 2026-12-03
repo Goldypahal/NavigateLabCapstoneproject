@@ -12,7 +12,7 @@
 | Live app | https://navigate-lab-capstoneproject.vercel.app |
 | Backend API / docs | https://resourcelens-api.onrender.com · https://resourcelens-api.onrender.com/docs |
 | Demo video (≤ 3 min) | `<URL>` |
-| LinkedIn post | `<URL>` |
+| LinkedIn post | https://www.linkedin.com/feed/update/urn:li:ugcPost:7534327266546266112/ |
 | One-page write-up | [project-writeup.pdf](project-writeup.pdf) |
 | Slides (7) | [slides/ResourceLens_Slides.pptx](slides/ResourceLens_Slides.pptx) |
 
