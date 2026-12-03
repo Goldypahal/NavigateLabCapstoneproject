@@ -1,7 +1,7 @@
 # DESIGN.md — ResourceLens
 
 **Problem Statement 22 / 30 · ResourceLens — Industrial Energy and Water Loss Investigation**
-Team: **Daaky** — Goldy Pahal (24bai70249), Avneet Kaur (24bcy70023), Harish Soni (24bcy70112) · Mentor: `<Mentor Name>` · Status: `<Approved by mentor on DATE>` — update after approval
+Team: **Daaky** — Goldy Pahal (24bai70249), Avneet Kaur (24bcy70023), Harish Soni (24bcy70112) · Mentor: **Saanthosh Sir** · Status: `<Approved by mentor on DATE>` — update after approval
 
 ---
 
@@ -106,5 +106,5 @@ No real factory, personal or confidential data is used. Evaluation metrics are a
 ### Change log
 | Date | Change | Approved by |
 |---|---|---|
-| 2026-11-03 | Initial design | `<Mentor Name>` |
-| 2026-11-22 | Batched explanation call (one per upload); typed-note evidence for manual entry; low-confidence image fields excluded from evidence; time-of-day blended shift tariff; honest failure mode (no invented explanations); offline mode for tests | `<mentor>` |
+| 2026-11-03 | Initial design | Saanthosh Sir |
+| 2026-11-22 | Batched explanation call (one per upload); typed-note evidence for manual entry; low-confidence image fields excluded from evidence; time-of-day blended shift tariff; honest failure mode (no invented explanations); offline mode for tests | Saanthosh Sir |

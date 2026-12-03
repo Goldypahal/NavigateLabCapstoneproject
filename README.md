@@ -1,6 +1,6 @@
 # ResourceLens — Industrial Energy & Water Loss Investigator
 
-**Problem Statement 22** · Navigate Labs Capstone · Team: **Daaky** — Goldy Pahal (24bai70249), Avneet Kaur (24bcy70023), Harish Soni (24bcy70112) · Mentor: `<Mentor Name>`
+**Problem Statement 22** · Navigate Labs Capstone · Team: **Daaky** — Goldy Pahal (24bai70249), Avneet Kaur (24bcy70023), Harish Soni (24bcy70112) · Mentor: **Saanthosh Sir**
 
 > ResourceLens helps the plant manager of a small factory find unusual electricity or water use, explains
 > the likely cause by linking the meter data to workers' photos, notes and voice messages, and turns it
@@ -154,6 +154,17 @@ handles page routing.
 | Human approval for consequential actions | Actions start `pending`; only a named manager can approve; briefing uses approved actions only |
 | Instruction/data separation | Evidence wrapped in `<<<UNTRUSTED_DATA…>>>`, instruction-like phrases quarantined, fixed JSON schema |
 | Credentials | Nexus key only in the server environment, never in the browser or the repo |
+
+## Application of Course Concepts
+
+| Module | Where applied in ResourceLens |
+|---|---|
+| 1. Introduction to AI & Digital Fluency | Clear boundary between deterministic code (`calc/`, `ingest/`) and AI reasoning (`ai/`), designed around factory shift workflows |
+| 2. Basics of Generative AI | Selecting and comparing Nexus LLM A (`gpt-6-luna`) vs Model B (`claude-haiku-5-5`) on quality, token cost, and latency |
+| 3. Prompt Engineering with LLM | Batched structured-JSON prompt (`v2`) with verbatim citation rules, uncertainty handling, and `-62.1%` input token optimisation |
+| 4. Prompt Engineering with Vision Models | Handwritten inspection-sheet & nameplate OCR with per-field confidence scoring (`< 0.7` flagged for manual verification) |
+| 5. AI with Audio & Speech Models | Operator voice-note STT (`whisper-1`) with segment timestamps and manager-approved shift briefing TTS (`polly-standard`) |
+| 6. Ethical AI & Safety | Untrusted-data wrapping, injection regex quarantine (12 tests, categories A–F), citation/number stripping, human-in-the-loop audit log |
 
 ## Limitations
 

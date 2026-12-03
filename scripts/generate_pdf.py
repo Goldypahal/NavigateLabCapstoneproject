@@ -12,7 +12,7 @@ from fpdf import FPDF
 TEAM = {
     "team": "Daaky",
     "members": "Goldy Pahal (24bai70249), Avneet Kaur (24bcy70023), Harish Soni (24bcy70112)",
-    "mentor": "<Mentor Name>",
+    "mentor": "Saanthosh Sir",
     "institution": "Chandigarh University - AIT/CSE  |  Navigate Labs Capstone",
 }
 LINKS = {
