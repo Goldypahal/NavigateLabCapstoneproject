@@ -1,0 +1,261 @@
+{
+  "timestamp_utc": "2026-12-03T16:25:57+00:00",
+  "tracks": {
+    "energy": {
+      "upload_id": "03ad4f0e-7ab3-4c6f-9107-d5c4a1993d54",
+      "evidence": [
+        {
+          "source_id": "IMG-01",
+          "upload_id": "03ad4f0e-7ab3-4c6f-9107-d5c4a1993d54",
+          "evidence_type": "image",
+          "filename": "compressor_daily_inspection.jpg",
+          "low_confidence_fields": [
+            "Date"
+          ],
+          "message": "Image stored as IMG-01. 1 fields need manual review."
+        },
+        {
+          "source_id": "IMG-02",
+          "upload_id": "03ad4f0e-7ab3-4c6f-9107-d5c4a1993d54",
+          "evidence_type": "image",
+          "filename": "compressor_abnormal_consumption.jpg",
+          "low_confidence_fields": [],
+          "message": "Image stored as IMG-02."
+        },
+        {
+          "source_id": "IMG-03",
+          "upload_id": "03ad4f0e-7ab3-4c6f-9107-d5c4a1993d54",
+          "evidence_type": "image",
+          "filename": "maintenance_followup_record.jpg",
+          "low_confidence_fields": [],
+          "message": "Image stored as IMG-03."
+        }
+      ],
+      "analysis_run": {
+        "message": "Analysis complete. 3 anomalies found.",
+        "upload_id": "03ad4f0e-7ab3-4c6f-9107-d5c4a1993d54",
+        "anomalies": 3,
+        "llm_calls": 1,
+        "input_tokens": 823,
+        "output_tokens": 663,
+        "injections_neutralised": 0,
+        "ai_errors": []
+      },
+      "anomalies": [
+        {
+          "anomaly_id": "E-03ad4f0e-2026-10-25-DAY",
+          "track": "energy",
+          "timestamp": "2026-10-25T10:00:00",
+          "shift": "day",
+          "actual_value": 984.969,
+          "baseline_value": 592.665,
+          "deviation_pct": 66.19,
+          "excess_value": 392.304,
+          "estimated_cost": 3310.06,
+          "cause_status": "unknown",
+          "likely_cause": "Cause unknown: no verified evidence",
+          "uncertainty_note": "No evidence provided.",
+          "action_count": 1,
+          "evidence": [],
+          "missing_information": [
+            "Electricity usage logs"
+          ],
+          "conflicts": [],
+          "validation_errors": [],
+          "model_used": "nova-micro"
+        },
+        {
+          "anomaly_id": "E-03ad4f0e-2026-10-13-NIGHT",
+          "track": "energy",
+          "timestamp": "2026-10-13T23:00:00",
+          "shift": "night",
+          "actual_value": 462.591,
+          "baseline_value": 343.333,
+          "deviation_pct": 34.74,
+          "excess_value": 119.258,
+          "estimated_cost": 916.8,
+          "cause_status": "supported",
+          "likely_cause": "Compressor abnormal consumption",
+          "uncertainty_note": "Confirm if compressor usage logs match the observed pressure.",
+          "action_count": 1,
+          "evidence": [
+            {
+              "source_id": "IMG-01",
+              "type": "image",
+              "locator": "Electricity meter at start: 1250 kWh; Electricity meter at end: 12618 kWh; Operating hours: 8 hours; Compressor pressure: 7.2 bar; Normal pressure range: 7.0-8.0 bar; Ambient Temperature: 3°C; Motor temperature: 76°C",
+              "quote": "Compressor pressure: 7.2 bar; Normal pressure range: 7.0-8.0 bar"
+            },
+            {
+              "source_id": "IMG-02",
+              "type": "image",
+              "locator": "Compressor Abnormal Consumption: Compressor Abnormal Consumption; Previous Shift consumption: 32 kWh; Current Shift consumption: 78 kWh; Operating hours: 8 nows; Average pressure: 7.2 bar; Expected pressure: 700-8.0 bar; Motor temperature: 76°C",
+              "quote": "Compressor Abnormal Consumption: Compressor Abnormal Consumption"
+            }
+          ],
+          "missing_information": [
+            "Detailed compressor usage logs"
+          ],
+          "conflicts": [],
+          "validation_errors": [],
+          "model_used": "nova-micro"
+        },
+        {
+          "anomaly_id": "E-03ad4f0e-2026-10-20-NIGHT",
+          "track": "energy",
+          "timestamp": "2026-10-20T23:00:00",
+          "shift": "night",
+          "actual_value": 459.219,
+          "baseline_value": 343.346,
+          "deviation_pct": 33.75,
+          "excess_value": 115.873,
+          "estimated_cost": 890.77,
+          "cause_status": "unknown",
+          "likely_cause": "Cause unknown: no corroborating evidence",
+          "uncertainty_note": "No evidence of electricity usage or pressure changes.",
+          "action_count": 1,
+          "evidence": [
+            {
+              "source_id": "IMG-03",
+              "type": "image",
+              "locator": "Document Title: Maintenance Follow up Record; Inspection Item: Electrical connection; Observation: No visible damage",
+              "quote": "No visible damage"
+            }
+          ],
+          "missing_information": [
+            "Electricity usage logs"
+          ],
+          "conflicts": [],
+          "validation_errors": [],
+          "model_used": "nova-micro"
+        }
+      ],
+      "decisions": [
+        {
+          "action_id": 3,
+          "new_status": "approved",
+          "message": "Action 3 has been approved by Saanthosh Sir."
+        },
+        {
+          "action_id": 1,
+          "new_status": "edited",
+          "message": "Action 1 has been edited by Saanthosh Sir."
+        },
+        {
+          "action_id": 2,
+          "new_status": "rejected",
+          "message": "Action 2 has been rejected by Saanthosh Sir."
+        }
+      ],
+      "briefing_text": "ResourceLens Shift Briefing. The following actions have been approved by the plant manager.\n\nAction 1 — Priority MEDIUM: Manual inspection needed: walk the day shift equipment — no field evidence explains this anomaly\n  Equipment: Not identified.\n\nAction 2 — Priority HIGH: Inspect Compressor AX-200 air filter and motor mounting; verify abnormal 78 kWh shift draw.\n  Equipment: Compressor.\n\nPlease complete all HIGH priority actions before the end of this shift. Stay safe.",
+      "briefing_audio_bytes": 219159
+    },
+    "water": {
+      "upload_id": "44431aee-aeb9-4749-815c-9d7c76f2a0a8",
+      "evidence": [
+        {
+          "source_id": "IMG-04",
+          "upload_id": "44431aee-aeb9-4749-815c-9d7c76f2a0a8",
+          "evidence_type": "image",
+          "filename": "water_consumption_anomaly_report.jpg",
+          "low_confidence_fields": [],
+          "message": "Image stored as IMG-04."
+        }
+      ],
+      "analysis_run": {
+        "message": "Analysis complete. 3 anomalies found.",
+        "upload_id": "44431aee-aeb9-4749-815c-9d7c76f2a0a8",
+        "anomalies": 3,
+        "llm_calls": 1,
+        "input_tokens": 834,
+        "output_tokens": 541,
+        "injections_neutralised": 0,
+        "ai_errors": []
+      },
+      "anomalies": [
+        {
+          "anomaly_id": "W-44431aee-2026-10-12-D26",
+          "track": "water",
+          "timestamp": "2026-10-12T00:00:00",
+          "shift": null,
+          "actual_value": 17.763,
+          "baseline_value": 3.775,
+          "deviation_pct": 370.54,
+          "excess_value": 363.709,
+          "estimated_cost": 16366.91,
+          "cause_status": "unknown",
+          "likely_cause": "Cause unknown: no verified evidence",
+          "uncertainty_note": "Further investigation needed to determine cause.",
+          "action_count": 1,
+          "evidence": [],
+          "missing_information": [
+            "worker notes, inspection sheets, schedules"
+          ],
+          "conflicts": [],
+          "validation_errors": [
+            "Quote from 'IMG-04' is not a verbatim substring of source text.",
+            "No verified evidence — cause_status set to 'unknown' and AI cause withheld."
+          ],
+          "model_used": "nova-micro"
+        },
+        {
+          "anomaly_id": "W-44431aee-2026-09-27-D1",
+          "track": "water",
+          "timestamp": "2026-09-27T00:00:00",
+          "shift": null,
+          "actual_value": 12.995,
+          "baseline_value": 3.775,
+          "deviation_pct": 244.24,
+          "excess_value": 9.22,
+          "estimated_cost": 414.9,
+          "cause_status": "unknown",
+          "likely_cause": "Cause unknown: no verified evidence",
+          "uncertainty_note": "No evidence provided for anomaly.",
+          "action_count": 1,
+          "evidence": [],
+          "missing_information": [
+            "worker notes, inspection sheets, schedules"
+          ],
+          "conflicts": [],
+          "validation_errors": [],
+          "model_used": "nova-micro"
+        },
+        {
+          "anomaly_id": "W-44431aee-CONFLICT-2026-10-11",
+          "track": "water",
+          "timestamp": "2026-10-11T00:00:00",
+          "shift": null,
+          "actual_value": -67.435,
+          "baseline_value": 0.0,
+          "deviation_pct": 0.0,
+          "excess_value": 0.0,
+          "estimated_cost": 0.0,
+          "cause_status": "unknown",
+          "likely_cause": "Cause unknown: no verified evidence",
+          "uncertainty_note": "Conflicting interpretations of data.",
+          "action_count": 1,
+          "evidence": [],
+          "missing_information": [
+            "worker notes, inspection sheets, schedules"
+          ],
+          "conflicts": [
+            "Physically impossible discharge vs. possible meter error"
+          ],
+          "validation_errors": [
+            "Quote from 'IMG-04' is not a verbatim substring of source text.",
+            "No verified evidence — cause_status set to 'unknown' and AI cause withheld."
+          ],
+          "model_used": "nova-micro"
+        }
+      ],
+      "decisions": [
+        {
+          "action_id": 5,
+          "new_status": "approved",
+          "message": "Action 5 has been approved by Saanthosh Sir."
+        }
+      ],
+      "briefing_text": "ResourceLens Shift Briefing. The following actions have been approved by the plant manager.\n\nAction 1 — Priority MEDIUM: Inspect water lines\n  Equipment: WATER-LINE-04.\n\nPlease complete all HIGH priority actions before the end of this shift. Stay safe.",
+      "briefing_audio_bytes": 112893
+    }
+  }
+}

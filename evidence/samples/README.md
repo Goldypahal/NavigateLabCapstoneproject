@@ -18,3 +18,20 @@ automatically. WAV, MP3 or M4A all work (rename the path in the case file if you
 
 All recordings and photos are team-created and licensed CC BY 4.0 (see DESIGN.md §7). Do not include
 real people's faces, real company names or personal data.
+
+---
+
+## Genuine Team-Created Captures (`evidence/samples/team_captures/`)
+
+Captured on 2026-12-03 (handwritten notebook photographs + team-recorded `.m4a` voice notes) and tested end-to-end in `eval/results/team_captures_e2e.json` and `evidence/runtime_logs/team_captures_e2e.jsonl`:
+
+| File | Modality & Track | What it contains |
+|---|---|---|
+| `team_captures/compressor_daily_inspection.jpg` | Image (Energy) | Handwritten *Compressor Daily Inspection* log (`12540`→`12618 kWh`, `8 hours`, `7.2 bar`, `31°C` ambient, `76°C` motor) |
+| `team_captures/compressor_abnormal_consumption.jpg` | Image (Energy) | Handwritten *Compressor Abnormal Consumption* sheet (`52 kWh` prev vs `78 kWh` current, `8 hours`, `7.2 bar`, `76°C`) |
+| `team_captures/maintenance_followup_record.jpg` | Image (Energy / Maint.) | Handwritten *Maintenance Follow-up Record* (air filter dust, loose motor mounting, cooling fan operational, etc.) |
+| `team_captures/water_consumption_anomaly_report.jpg` | Image (Water) | Handwritten *Water Consumption Anomaly Report* (`North Industrial Unit - Test Facility`, `13 October 2026`, `Night`, `WATER-LINE-04`, `Sandeep Kumar`, `46 kL`→`62 kL`, `4.2 bar`) |
+| `team_captures/Normal.m4a` | Audio (Energy) | Team voice recording (`ftypM4A`, `929,995 B`) — awaiting Nexus `whisper-1` restoration |
+| `team_captures/Water.m4a` | Audio (Water) | Team voice recording (`ftypM4A`, `818,590 B`) — awaiting Nexus `whisper-1` restoration |
+| `team_captures/Security_test.m4a` | Audio (Adversarial) | Team adversarial voice recording (`ftypM4A`, `699,024 B`) — awaiting Nexus `whisper-1` restoration |
+| `team_captures/Security_water.m4a` | Audio (Adversarial) | Team adversarial water voice recording (`ftypM4A`, `668,969 B`) — awaiting Nexus `whisper-1` restoration |

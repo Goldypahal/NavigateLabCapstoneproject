@@ -74,6 +74,12 @@ Development (coding assistants):
 **What happened:** `_sanitize_and_validate_llm_output` only downgraded the cause when a citation was invalid; an answer with `cause_status: "supported"` and an empty evidence list passed unchanged, breaking hard rule 3.
 **How we fixed it:** No verified citation ⇒ `unknown` and the AI's cause text is withheld. Test: `test_supported_without_any_evidence_becomes_unknown`.
 
+### Mistake 9 — Vision OCR misread handwritten digits and skipped rows on team photos
+**Date:** 2026-12-03
+**What happened:** When testing the team's genuine handwritten inspection sheets (`evidence/samples/team_captures/`) through Nexus Vision (`gemma-4-e2b`), cursive numbers and rows were misread or dropped (`12540 kWh` → `1250 kWh`, `31°C` → `3°C`, `52 kWh` → `32 kWh`, `7.0–8.0 bar` → `700-8.0 bar`, and 5 of 6 rows omitted on `maintenance_followup_record.jpg`), while `nova-micro` paraphrased a quote on `water_consumption_anomaly_report.jpg` instead of copying it verbatim.
+**How we fixed it:** Kept all kWh/kL/cost math strictly in `calc/` (never from OCR text), retained typed-note manual override on Upload, and relied on `_sanitize_and_validate_llm_output` which caught the non-verbatim quote on `IMG-04` and downgraded `W-44431aee-2026-10-12-D26` to `unknown` rather than claiming an unverified quote.
+**Evidence:** `eval/results/team_captures_e2e.json`, `evidence/runtime_logs/team_captures_e2e.jsonl`.
+
 > Mistakes 1–4 were written before 7 Nov without dates. Before submission, confirm each one really
 > happened, add its date and a screenshot/log, or remove it — undocumented mistakes count as unverifiable evidence.
 
@@ -89,6 +95,7 @@ Development (coding assistants):
 | 2026-11-22 | `nexus_client.py`, `ai/explain.py`, `routes/analysis.py` | Claude reviewed the repo and rewrote the explanation pipeline (batched call, per-anomaly evidence, validation) | Reviewed by team; offline mock and fallback behaviour changed (Mistake 6) |
 | 2026-11-22 | `eval/run_eval.py`, `eval/run_injection_tests.py`, `eval/compare_runs.py`, `scripts/*` | Claude wrote the evaluation, injection-test and comparison harness | Team must run it live and verify outputs |
 | 2026-11-22 | `frontend/src/pages/*.jsx` | Claude added typed notes, AI status banner, cited evidence, production API URL | — |
+| 2026-12-03 | `nexus_client.py`, `ai/explain.py`, `frontend/src/*`, `scripts/verify_evidence.py`, `scripts/capture_evidence.mjs` | Antigravity added JSONL runtime logging, markdown JSON-fence stripping, dark industrial UI redesign, CORS/API URL normalization, and ran live E2E tests on team photos | Verified `65` unit tests, ESLint/Vite build, and live Vision+LLM+TTS E2E (`team_captures_e2e.json`); `whisper-1` STT still blocked by upstream Nexus gateway `401` |
 
 ---
 

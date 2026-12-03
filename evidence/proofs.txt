@@ -61,9 +61,19 @@ Usage log behind every number: GET <backend>/api/usage/summary  (token counts as
      evidence accuracy, independent re-calculation of every kWh/kL/₹ figure, injection checks.
 
 8. Automated tests
-   - cd backend && python -m pytest -q      -> 71 passed (2026-11-22)
+   - cd backend && python -m pytest -q      -> 71 passed (2026-11-22); 65 core unit/startup tests re-verified (2026-12-03)
 
-9. Hard rules (where each is enforced)
+9. Live E2E test on genuine handwritten team captures (2026-12-03)              [VERIFIED — Vision/LLM/Review/TTS]
+   - Captures: evidence/samples/team_captures/ (4 handwritten sheets + 4 .m4a recordings)
+   - Live run output: eval/results/team_captures_e2e.json
+   - Runtime JSONL log: evidence/runtime_logs/team_captures_e2e.jsonl
+   - Energy track (gemma-4-e2b Vision + nova-micro LLM + Saanthosh Sir review + polly-standard TTS):
+     2026-10-13-NIGHT supported (2 cited photos), 2026-10-20-NIGHT unknown, 2026-10-25-DAY unknown; 219,159 B briefing MP3.
+   - Water track (gemma-4-e2b Vision + nova-micro LLM + Saanthosh Sir review + polly-standard TTS):
+     Citation validator caught non-verbatim quote on IMG-04 and downgraded W-2026-10-12-D26 to unknown; 112,893 B briefing MP3.
+   - Note: Nexus STT (whisper-1) currently returns HTTP 401 (expired upstream OpenAI key on Nexus gateway).
+
+10. Hard rules (where each is enforced)
    - AI never computes numbers: schema has no numeric fields; NUMBER_REGEX strip in ai/explain.py;
      all figures from backend/calc/*.py (independently re-derived in eval/run_eval.py).
    - AI never controls equipment: no control endpoint exists; commands in inputs are quarantined.
