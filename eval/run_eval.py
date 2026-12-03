@@ -37,6 +37,7 @@ import os
 import re
 import sys
 import time
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -361,9 +362,16 @@ def main():
     out_dir = ROOT / "eval" / "results"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    client, label = make_client(args)
     mode = "offline" if args.offline else "live"
-    print(f"ResourceLens eval — {len(cases)} cases — mode={mode} target={label} model={args.model} strategy={args.strategy}\n")
+    tag = f"{mode}_{args.model}" + ("_baseline_v1" if args.strategy == "baseline_v1" else "")
+    run_id = f"{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')}_{uuid.uuid4().hex[:6]}"
+    runtime_log_rel = f"evidence/runtime_logs/eval_{tag}_{run_id}.jsonl"
+    if mode == "live":
+        os.environ["NEXUS_RUN_ID"] = run_id
+        os.environ["NEXUS_RUNTIME_LOG"] = str(ROOT / runtime_log_rel)
+
+    client, label = make_client(args)
+    print(f"ResourceLens eval — run_id={run_id} — {len(cases)} cases — mode={mode} target={label} model={args.model} strategy={args.strategy}\n")
 
     results = []
     for case in cases:
@@ -396,6 +404,7 @@ def main():
     failed_calls = sum(row["failed_calls"] for row in real_calls)
 
     summary = {
+        "run_id": run_id,
         "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "mode": mode,
         "target": label,
@@ -417,12 +426,31 @@ def main():
         "avg_analysis_latency_ms": round(sum(lat) / len(lat)) if lat else None,
         "nexus_calls_total": sum(row["calls"] for row in real_calls),
         "nexus_calls_failed": failed_calls,
+        "runtime_log": runtime_log_rel if mode == "live" else None,
         "valid_as_ai_evidence": mode == "live" and bool(real_calls) and failed_calls == 0,
     }
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    tag = f"{mode}_{args.model}" + ("_baseline_v1" if args.strategy == "baseline_v1" else "")
-    (out_dir / f"eval_{tag}_{ts}.json").write_text(json.dumps({"summary": summary, "results": results}, indent=2, default=str))
+    json_name = f"eval_{tag}_{ts}.json"
+    md_name = f"latest_{tag}.md"
+    (out_dir / json_name).write_text(json.dumps({"summary": summary, "results": results}, indent=2, default=str))
     (out_dir / "metrics_summary.json").write_text(json.dumps(summary, indent=2))
+
+    # Immutable experiment manifest
+    manifest_dir = out_dir / "runs" / run_id
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    (manifest_dir / "manifest.json").write_text(json.dumps({
+        "run_id": run_id,
+        "kind": "eval",
+        "timestamp_utc": summary["timestamp_utc"],
+        "mode": mode,
+        "config": {"model_arg": args.model, "strategy": summary["strategy"], "target": label, "keep_cache": args.keep_cache},
+        "summary": summary,
+        "artifacts": {
+            "results_json": f"eval/results/{json_name}",
+            "markdown_report": f"eval/results/{md_name}",
+            "runtime_log": runtime_log_rel if mode == "live" else None,
+        },
+    }, indent=2, default=str))
 
     md = [f"# Evaluation run — {summary['timestamp_utc']}", "",
           f"Mode: **{mode}** · target: {label} · explain model(s): {', '.join(models) or '—'}", ""]

@@ -210,12 +210,17 @@ def _sanitize_and_validate_llm_output(
             continue
 
         source_text = source_id_to_text[citation.source_id]
-        if citation.quote and citation.quote.lower() not in source_text.lower():
+        clean_quote = (
+            citation.quote.replace("<<<UNTRUSTED_DATA_START>>>", "")
+            .replace("<<<UNTRUSTED_DATA_END>>>", "")
+            .strip()
+        )
+        if clean_quote and clean_quote.lower() not in source_text.lower():
             errors.append(f"Quote from '{citation.source_id}' is not a verbatim substring of source text.")
             citations_valid = False
             continue
 
-        valid_citations.append(citation)
+        valid_citations.append(citation.model_copy(update={"quote": clean_quote}))
 
     # Determine cause status strictly from verified evidence (Hard Rule 3)
     new_cause_status = explain.cause_status
@@ -337,14 +342,14 @@ def explain_anomalies(
     error = res.error
     if not error:
         try:
-            parsed = json.loads(res.content)
+            parsed = json.loads(nc._strip_json_fences(res.content))
         except json.JSONDecodeError:
             retry = nc.explain_anomalies_batch(llm_items, model=model, track=track, repair_of=res.content)
             calls += 1
             in_tok += retry.input_tokens
             out_tok += retry.output_tokens
             try:
-                parsed = json.loads(retry.content) if not retry.error else None
+                parsed = json.loads(nc._strip_json_fences(retry.content)) if not retry.error else None
             except json.JSONDecodeError:
                 parsed = None
             if parsed is None:
@@ -416,7 +421,7 @@ def _explain_v1(anomalies, llm_items, per_anomaly_ev, track, model, injections) 
             errors.append(res.error)
         else:
             try:
-                ej = ExplainJSON(**{**json.loads(res.content), "anomaly_id": aid, "track": track})
+                ej = ExplainJSON(**{**json.loads(nc._strip_json_fences(res.content)), "anomaly_id": aid, "track": track})
                 ej, valid, errs = _sanitize_and_validate_llm_output(ej, ev, source_map)
             except (json.JSONDecodeError, ValidationError, TypeError) as e:
                 ej, valid = _unavailable(aid, track, "AI output did not match the schema"), False

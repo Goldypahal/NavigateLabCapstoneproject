@@ -8,8 +8,10 @@ to the token_usage table. This is the ONLY place that talks to Nexus.
 from __future__ import annotations
 
 import base64
+import datetime
 import hashlib
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -54,6 +56,16 @@ class NexusTTSResult(BaseModel):
 
 # Model label used when NEXUS_OFFLINE_MOCK=true, so offline output is never mistaken for Nexus output.
 OFFLINE_MODEL = "offline-mock"
+
+
+def _strip_json_fences(raw: str) -> str:
+    """Strip ```json ... ``` markdown wrappers some models emit around JSON."""
+    s = (raw or "").strip()
+    if s.startswith("```"):
+        s = s.split("\n", 1)[1] if "\n" in s else s[3:]
+        if s.endswith("```"):
+            s = s[:-3]
+    return s.strip()
 
 
 def _image_mime(data: bytes) -> str:
@@ -173,6 +185,57 @@ def _log_usage(
         pass  # logging failure must never crash the main request
 
 
+def _runtime_log_path() -> Optional[Path]:
+    """Return JSONL path for full prompt/response logging (disabled in test/offline unless explicitly set)."""
+    override = os.environ.get("NEXUS_RUNTIME_LOG")
+    if override:
+        p = Path(override)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+    if settings.NEXUS_OFFLINE_MOCK or settings.APP_ENV == "test":
+        return None
+    p = Path(__file__).resolve().parent.parent / "evidence" / "runtime_logs" / "nexus_calls.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _log_runtime_event(
+    task: str,
+    model: str,
+    request_payload: Any,
+    response_payload: Any,
+    input_tokens: int,
+    output_tokens: int,
+    latency_ms: int,
+    success: bool,
+    error: Optional[str] = None,
+    cached: bool = False,
+) -> None:
+    """Append a structured JSONL record (with secrets/base64 redacted) for reproducible AI audit trails."""
+    try:
+        log_path = _runtime_log_path()
+        if not log_path:
+            return
+        entry = {
+            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "run_id": os.environ.get("NEXUS_RUN_ID", "interactive"),
+            "task": task,
+            "model": model,
+            "request": request_payload,
+            "response": response_payload,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "latency_ms": latency_ms,
+            "success": success,
+            "error": error,
+            "cached": cached,
+        }
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
+    except Exception:
+        pass
+
+
 # ─── Vision ──────────────────────────────────────────────────────────────────
 
 def extract_sheet_vision(image_bytes: bytes, task_hint: str = "inspection_sheet") -> NexusVisionResult:
@@ -182,8 +245,10 @@ def extract_sheet_vision(image_bytes: bytes, task_hint: str = "inspection_sheet"
     Cached by file hash to avoid repeat API calls.
     """
     cache_key = f"vision_{settings.NEXUS_VISION_MODEL}_{_file_hash(image_bytes)}_{task_hint}"
+    req_meta = {"task_hint": task_hint, "image_sha256": _file_hash(image_bytes), "bytes": len(image_bytes)}
     cached = _cache_get(cache_key)
     if cached:
+        _log_runtime_event("vision", settings.NEXUS_VISION_MODEL, req_meta, cached, 0, 0, 0, True, None, cached=True)
         return NexusVisionResult(**cached)
 
     if settings.NEXUS_OFFLINE_MOCK:
@@ -225,6 +290,7 @@ def extract_sheet_vision(image_bytes: bytes, task_hint: str = "inspection_sheet"
     success = True
     error_msg = None
     input_tokens = output_tokens = 0
+    resp_payload: Any = None
 
     try:
         with _make_client() as client:
@@ -233,7 +299,7 @@ def extract_sheet_vision(image_bytes: bytes, task_hint: str = "inspection_sheet"
         usage = data.get("usage", {})
         input_tokens = usage.get("prompt_tokens", 0)
         output_tokens = usage.get("completion_tokens", 0)
-        raw = data["choices"][0]["message"]["content"]
+        raw = _strip_json_fences(data["choices"][0]["message"]["content"])
         parsed = json.loads(raw)
 
         fields = parsed.get("fields", {})
@@ -252,7 +318,8 @@ def extract_sheet_vision(image_bytes: bytes, task_hint: str = "inspection_sheet"
             confidence=confidence,
             low_confidence_fields=low_conf,
         )
-        _cache_set(cache_key, result.model_dump())
+        resp_payload = result.model_dump()
+        _cache_set(cache_key, resp_payload)
         return result
 
     except Exception as exc:
@@ -265,6 +332,17 @@ def extract_sheet_vision(image_bytes: bytes, task_hint: str = "inspection_sheet"
     finally:
         latency_ms = int((time.monotonic() - start) * 1000)
         _log_usage("vision", settings.NEXUS_VISION_MODEL, input_tokens, output_tokens, latency_ms, success, error_msg)
+        _log_runtime_event(
+            "vision",
+            settings.NEXUS_VISION_MODEL,
+            {**req_meta, "system_prompt": system_prompt},
+            resp_payload,
+            input_tokens,
+            output_tokens,
+            latency_ms,
+            success,
+            error_msg,
+        )
 
 
 # ─── Speech-to-Text ───────────────────────────────────────────────────────────
@@ -275,8 +353,11 @@ def transcribe_audio(audio_bytes: bytes, language: str = "en") -> NexusSTTResult
     Returns transcript with word-level timestamps grouped into segments.
     """
     cache_key = f"stt_{settings.NEXUS_STT_MODEL}_{_file_hash(audio_bytes)}_{language}"
+    fname, fmime = _audio_name(audio_bytes)
+    req_meta = {"filename": fname, "mime": fmime, "language": language, "audio_sha256": _file_hash(audio_bytes), "bytes": len(audio_bytes)}
     cached = _cache_get(cache_key)
     if cached:
+        _log_runtime_event("stt", settings.NEXUS_STT_MODEL, req_meta, cached, 0, 0, 0, True, None, cached=True)
         return NexusSTTResult(**cached)
 
     if settings.NEXUS_OFFLINE_MOCK:
@@ -284,7 +365,6 @@ def transcribe_audio(audio_bytes: bytes, language: str = "en") -> NexusSTTResult
         return NexusSTTResult(transcript="", segments=[], language=language,
                               error="Offline mode: audio not transcribed. Type the note manually.")
 
-    fname, fmime = _audio_name(audio_bytes)
     start = time.monotonic()
     success = True
     error_msg = None
@@ -292,6 +372,7 @@ def transcribe_audio(audio_bytes: bytes, language: str = "en") -> NexusSTTResult
     # Set token counts to 0 to prevent recording fabricated token metrics (Bug 6).
     input_tokens = 0
     output_tokens = 0
+    resp_payload: Any = None
 
     try:
         with _make_client() as client:
@@ -324,7 +405,8 @@ def transcribe_audio(audio_bytes: bytes, language: str = "en") -> NexusSTTResult
             segments=segments,
             language=data.get("language", language),
         )
-        _cache_set(cache_key, result.model_dump())
+        resp_payload = result.model_dump()
+        _cache_set(cache_key, resp_payload)
         return result
 
     except Exception as exc:
@@ -336,6 +418,7 @@ def transcribe_audio(audio_bytes: bytes, language: str = "en") -> NexusSTTResult
     finally:
         latency_ms = int((time.monotonic() - start) * 1000)
         _log_usage("stt", settings.NEXUS_STT_MODEL, input_tokens, output_tokens, latency_ms, success, error_msg)
+        _log_runtime_event("stt", settings.NEXUS_STT_MODEL, req_meta, resp_payload, input_tokens, output_tokens, latency_ms, success, error_msg)
 
 
 # ─── LLM Explain (batched) ───────────────────────────────────────────────────
@@ -479,14 +562,15 @@ def explain_anomalies_batch(
     success = True
     error_msg = None
     input_tokens = output_tokens = 0
+    content_out = ""
     try:
         with _make_client() as client:
             data = _post_chat(client, payload)
         usage = data.get("usage", {}) or {}
         input_tokens = int(usage.get("prompt_tokens", 0) or 0)
         output_tokens = int(usage.get("completion_tokens", 0) or 0)
-        content = data["choices"][0]["message"]["content"]
-        return NexusLLMResult(content=content, model=model,
+        content_out = data["choices"][0]["message"]["content"]
+        return NexusLLMResult(content=content_out, model=model,
                               input_tokens=input_tokens, output_tokens=output_tokens)
     except Exception as exc:
         success = False
@@ -495,6 +579,17 @@ def explain_anomalies_batch(
     finally:
         latency_ms = int((time.monotonic() - start) * 1000)
         _log_usage(task, model, input_tokens, output_tokens, latency_ms, success, error_msg)
+        _log_runtime_event(
+            task,
+            model,
+            {"messages": messages, "max_tokens": payload["max_tokens"], "temperature": payload["temperature"]},
+            {"content": content_out},
+            input_tokens,
+            output_tokens,
+            latency_ms,
+            success,
+            error_msg,
+        )
 
 
 # ─── v1 baseline strategy (kept only for the token-optimisation comparison) ────
@@ -581,20 +676,34 @@ def explain_single_v1(
     start = time.monotonic()
     success, error_msg = True, None
     input_tokens = output_tokens = 0
+    content_out = ""
     try:
         with _make_client() as client:
             data = _post_chat(client, payload)
         usage = data.get("usage", {}) or {}
         input_tokens = int(usage.get("prompt_tokens", 0) or 0)
         output_tokens = int(usage.get("completion_tokens", 0) or 0)
-        return NexusLLMResult(content=data["choices"][0]["message"]["content"], model=model,
+        content_out = data["choices"][0]["message"]["content"]
+        return NexusLLMResult(content=content_out, model=model,
                               input_tokens=input_tokens, output_tokens=output_tokens)
     except Exception as exc:
         success, error_msg = False, str(exc)[:500]
         return NexusLLMResult(content="", model=model, input_tokens=0, output_tokens=0, error=error_msg)
     finally:
+        latency_ms = int((time.monotonic() - start) * 1000)
         _log_usage("explain_v1", model, input_tokens, output_tokens,
-                   int((time.monotonic() - start) * 1000), success, error_msg)
+                   latency_ms, success, error_msg)
+        _log_runtime_event(
+            "explain_v1",
+            model,
+            {"messages": payload["messages"], "max_tokens": payload["max_tokens"], "temperature": payload["temperature"]},
+            {"content": content_out},
+            input_tokens,
+            output_tokens,
+            latency_ms,
+            success,
+            error_msg,
+        )
 
 
 # ─── Text-to-Speech ───────────────────────────────────────────────────────────
@@ -621,6 +730,8 @@ def synthesise_briefing(text: str, language: str = "en") -> NexusTTSResult:
     error_msg = None
     # TTS is billed by characters, not tokens; record 0 tokens rather than an estimate.
     input_tokens = 0
+    audio_len = 0
+    fmt_out = "mp3"
 
     try:
         with _make_client() as client:
@@ -633,8 +744,9 @@ def synthesise_briefing(text: str, language: str = "en") -> NexusTTSResult:
                     resp = client.post("/audio/speech", json={"model": payload["model"], "input": payload["input"]})
             resp.raise_for_status()
             ctype = resp.headers.get("content-type", "")
-            fmt = "wav" if ("wav" in ctype or resp.content[:4] == b"RIFF") else "mp3"
-            return NexusTTSResult(audio_bytes=resp.content, format=fmt)
+            fmt_out = "wav" if ("wav" in ctype or resp.content[:4] == b"RIFF") else "mp3"
+            audio_len = len(resp.content)
+            return NexusTTSResult(audio_bytes=resp.content, format=fmt_out)
 
     except Exception as exc:
         success = False
@@ -644,4 +756,15 @@ def synthesise_briefing(text: str, language: str = "en") -> NexusTTSResult:
     finally:
         latency_ms = int((time.monotonic() - start) * 1000)
         _log_usage("tts", settings.NEXUS_TTS_MODEL, input_tokens, 0, latency_ms, success, error_msg)
+        _log_runtime_event(
+            "tts",
+            settings.NEXUS_TTS_MODEL,
+            {"input_text": text, "voice": settings.NEXUS_TTS_VOICE, "language": language},
+            {"format": fmt_out, "audio_bytes": audio_len},
+            input_tokens,
+            0,
+            latency_ms,
+            success,
+            error_msg,
+        )
 
