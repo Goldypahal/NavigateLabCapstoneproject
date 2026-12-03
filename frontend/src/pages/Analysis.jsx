@@ -1,135 +1,37 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Loader2, AlertTriangle, TrendingUp, Droplets, Zap, Info } from 'lucide-react'
+import { Loader2, AlertTriangle, Cpu, ArrowRight, ShieldAlert, CheckCircle2 } from 'lucide-react'
 import EnergyChart from '../components/EnergyChart.jsx'
 import WaterChart from '../components/WaterChart.jsx'
-import { runAnalysis, getAnomalies } from '../api/client.js'
+import AnomalyCard from '../components/AnomalyCard.jsx'
+import { KpiCard, EmptyState } from '../components/ui/Primitives.jsx'
+import { runAnalysis } from '../api/client.js'
+import { useSession } from '../context/SessionContext.jsx'
+import { useToast } from '../components/ui/Toast.jsx'
 
-const CAUSE_COLORS = {
-  supported: 'text-red-700 bg-red-50 border-red-200',
-  partially_supported: 'text-yellow-700 bg-yellow-50 border-yellow-200',
-  unknown: 'text-gray-600 bg-gray-50 border-gray-200',
-  conflicting: 'text-purple-700 bg-purple-50 border-purple-200',
-}
-
-function AnomalyCard({ anomaly }) {
-  const [expanded, setExpanded] = useState(false)
-  const unit = anomaly.track === 'energy' ? 'kWh' : 'kL'
-  const colorClass = CAUSE_COLORS[anomaly.cause_status] || CAUSE_COLORS.unknown
-  const isConflict = anomaly.anomaly_id.includes('CONFLICT')
-
-  return (
-    <div className={`border rounded-xl p-4 ${colorClass} transition-all`}>
-      <div className="flex items-start justify-between">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            {anomaly.track === 'energy'
-              ? <Zap className="w-4 h-4 text-yellow-500" />
-              : <Droplets className="w-4 h-4 text-blue-500" />}
-            <span className="font-mono text-sm font-semibold">{anomaly.anomaly_id}</span>
-            <span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${colorClass}`}>
-              {anomaly.cause_status || 'pending'}
-            </span>
-          </div>
-          <p className="text-sm font-medium">{anomaly.timestamp?.split('T')[0]} · {anomaly.shift || '—'} shift</p>
-        </div>
-        <div className="text-right">
-          {isConflict ? (
-            <div className="text-sm font-bold text-purple-700">Meter conflict</div>
-          ) : (
-            <>
-              <div className="text-lg font-bold text-red-600">+{anomaly.deviation_pct?.toFixed(1)}%</div>
-              <div className="text-xs text-gray-500">vs baseline (code)</div>
-            </>
-          )}
-        </div>
-      </div>
-
-      <div className="mt-3 grid grid-cols-3 gap-3 text-sm">
-        <div>
-          <div className="text-xs text-gray-500">Actual</div>
-          <div className="font-semibold">{anomaly.actual_value?.toFixed(1)} {unit}</div>
-        </div>
-        <div>
-          <div className="text-xs text-gray-500">Baseline</div>
-          <div className="font-semibold">{anomaly.baseline_value?.toFixed(1)} {unit}</div>
-        </div>
-        <div>
-          <div className="text-xs text-gray-500">Excess</div>
-          <div className="font-semibold text-red-600">{anomaly.excess_value?.toFixed(1)} {unit}</div>
-        </div>
-      </div>
-
-      {anomaly.estimated_cost != null && (
-        <div className="mt-2 text-sm">
-          <span className="text-gray-500">Estimated cost: </span>
-          <span className="font-semibold">₹{anomaly.estimated_cost?.toFixed(2)}</span>
-        </div>
-      )}
-
-      {anomaly.likely_cause && (
-        <div className="mt-3">
-          <button
-            onClick={() => setExpanded(e => !e)}
-            className="text-xs font-medium underline underline-offset-2 cursor-pointer"
-          >
-            {expanded ? 'Hide' : 'Show'} AI explanation
-          </button>
-          {expanded && (
-            <div className="mt-2 space-y-2">
-              <p className="text-sm"><strong>Likely cause:</strong> {anomaly.likely_cause}</p>
-              {anomaly.evidence?.length > 0 ? (
-                <ul className="text-xs space-y-1">
-                  {anomaly.evidence.map((ev, i) => (
-                    <li key={i} className="bg-white/70 border rounded p-2">
-                      <span className="font-mono font-semibold">{ev.source_id}</span>
-                      {ev.locator ? <span className="text-gray-500"> · {ev.locator}</span> : null}
-                      <span className="italic"> — “{ev.quote}”</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-xs text-gray-600">No verified evidence cited — cause not claimed.</p>
-              )}
-              {anomaly.missing_information?.length > 0 && (
-                <p className="text-xs text-gray-600"><strong>Missing:</strong> {anomaly.missing_information.join('; ')}</p>
-              )}
-              {anomaly.conflicts?.length > 0 && (
-                <p className="text-xs text-purple-700"><strong>Conflicts:</strong> {anomaly.conflicts.join('; ')}</p>
-              )}
-              {anomaly.validation_errors?.length > 0 && (
-                <p className="text-xs text-gray-500"><strong>Removed by code checks:</strong> {anomaly.validation_errors.join('; ')}</p>
-              )}
-              {anomaly.model_used && <p className="text-[11px] text-gray-400">Model: {anomaly.model_used}</p>}
-              {anomaly.uncertainty_note && (
-                <div className="flex items-start gap-1.5 text-xs text-gray-600 bg-white/60 rounded p-2 border">
-                  <Info className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-                  <span><strong>Uncertainty:</strong> {anomaly.uncertainty_note}</span>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="mt-2 text-xs text-gray-500">
-        {anomaly.action_count} action{anomaly.action_count !== 1 ? 's' : ''} recommended
-      </div>
-    </div>
-  )
-}
-
-export default function AnalysisPage({ uploadId, track }) {
+export default function AnalysisPage() {
   const navigate = useNavigate()
+  const { addToast } = useToast()
+  const {
+    uploadId,
+    track,
+    anomalies,
+    runInfo,
+    setRunInfo,
+    refreshWorkspace,
+    workspaceLoading,
+  } = useSession()
+
   const [loading, setLoading] = useState(false)
-  const [anomalies, setAnomalies] = useState([])
   const [error, setError] = useState(null)
-  const [model, setModel] = useState('a')  // A/B model comparison
+  const [model, setModel] = useState('a')
   const [thresholdPct, setThresholdPct] = useState(20)
-  const [runInfo, setRunInfo] = useState(null)
 
   async function handleRun() {
-    if (!uploadId) { setError('No upload ID. Go back and upload a CSV first.'); return }
+    if (!uploadId) {
+      setError('No active upload session. Ingest a meter CSV first.')
+      return
+    }
     setLoading(true)
     setError(null)
     try {
@@ -140,129 +42,217 @@ export default function AnalysisPage({ uploadId, track }) {
         thresholdPct,
       })
       setRunInfo(info)
-      const data = await getAnomalies(uploadId)
-      setAnomalies(data)
+      await refreshWorkspace(uploadId)
+      addToast(`Analysis complete: ${info.anomalies} anomaly(ies) evaluated.`, info.ai_errors?.length ? 'info' : 'success')
     } catch (e) {
-      setError(e.response?.data?.detail || e.message)
+      const msg = e.response?.data?.detail || e.message
+      setError(msg)
+      addToast(msg, 'error')
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
-  const flagged = anomalies
   const losses = anomalies.filter(a => !a.anomaly_id.includes('CONFLICT'))
   const totalKwh = losses.filter(a => a.track === 'energy').reduce((s, a) => s + (a.excess_value || 0), 0)
   const totalKl = losses.filter(a => a.track === 'water').reduce((s, a) => s + (a.excess_value || 0), 0)
   const totalCost = losses.reduce((s, a) => s + (a.estimated_cost || 0), 0)
-  const excessLabel = [totalKwh ? `${totalKwh.toFixed(1)} kWh` : null, totalKl ? `${totalKl.toFixed(1)} kL` : null]
-    .filter(Boolean).join(' + ') || '0'
+  const linkedCount = anomalies.filter(a => ['supported', 'partially_supported'].includes(a.cause_status)).length
+  const excessLabel =
+    [totalKwh ? `${totalKwh.toFixed(1)} kWh` : null, totalKl ? `${totalKl.toFixed(1)} kL` : null]
+      .filter(Boolean)
+      .join(' + ') || '0'
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
-      <div className="flex items-center justify-between">
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Anomaly Analysis</h1>
-          <p className="text-gray-500 mt-1">Baseline computed by code — AI explains causes only.</p>
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--rl-text)]">
+            AI Anomaly Investigation Workspace
+          </h2>
+          <p className="text-sm text-[var(--rl-muted)] mt-1">
+            Baselines and losses are computed in deterministic Python; Nexus AI links cited evidence only.
+          </p>
         </div>
         {uploadId && (
-          <span className="text-xs font-mono text-gray-400 bg-gray-100 px-2 py-1 rounded">
-            {uploadId.slice(0, 8)}…
+          <span className="text-xs font-mono px-2.5 py-1 rounded-md bg-[var(--rl-elevated)] border border-[var(--rl-border)] text-[var(--rl-muted)]">
+            Session: {uploadId.slice(0, 8)}…
           </span>
         )}
       </div>
 
       {/* Controls */}
-      <div className="card flex flex-wrap gap-4 items-end">
+      <section className="rl-card flex flex-wrap items-end gap-4">
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">Threshold %</label>
+          <label htmlFor="threshold-pct" className="block text-xs font-medium text-[var(--rl-muted)] mb-1">
+            Anomaly Threshold %
+          </label>
           <input
+            id="threshold-pct"
             type="number"
             value={thresholdPct}
             onChange={e => setThresholdPct(Number(e.target.value))}
-            className="w-24 border rounded-lg px-3 py-1.5 text-sm"
-            min={5} max={100}
+            className="rl-input w-28 font-mono"
+            min={5}
+            max={100}
           />
         </div>
+
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">LLM Model</label>
+          <label htmlFor="llm-model" className="block text-xs font-medium text-[var(--rl-muted)] mb-1">
+            Nexus Explanation Model
+          </label>
           <select
+            id="llm-model"
             value={model}
             onChange={e => setModel(e.target.value)}
-            className="border rounded-lg px-3 py-1.5 text-sm"
+            className="rl-input min-w-[210px]"
           >
             <option value="a">Model A (NEXUS_LLM_A)</option>
             <option value="b">Model B (NEXUS_LLM_B)</option>
           </select>
         </div>
-        <button className="btn-primary" onClick={handleRun} disabled={loading}>
-          {loading ? <><Loader2 className="w-4 h-4 animate-spin inline mr-1" />Running…</> : '▶ Run Analysis'}
+
+        <button type="button" className="rl-btn-primary" onClick={handleRun} disabled={loading || !uploadId}>
+          {loading ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" /> Running Investigation…
+            </>
+          ) : (
+            '▶ Run Analysis'
+          )}
         </button>
-      </div>
+
+        {anomalies.length > 0 && (
+          <button
+            type="button"
+            className="rl-btn-secondary ml-auto"
+            onClick={() => navigate('/review')}
+          >
+            Review Actions <ArrowRight className="w-4 h-4" />
+          </button>
+        )}
+      </section>
 
       {error && (
-        <div className="flex items-center gap-2 p-3 bg-red-50 text-red-700 rounded-lg text-sm">
-          <AlertTriangle className="w-4 h-4" /> {error}
+        <div role="alert" className="flex items-center gap-2.5 p-3.5 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 text-sm text-[#F87171]">
+          <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
       {runInfo && (
-        <div className={`p-3 rounded-lg text-xs ${runInfo.ai_errors?.length ? 'bg-amber-50 text-amber-800' : 'bg-gray-50 text-gray-600'}`}>
-          {runInfo.ai_errors?.length
-            ? <>AI explanation unavailable ({runInfo.ai_errors[0]}). The figures below are still computed by code; causes need manual review.</>
-            : <>AI step: {runInfo.llm_calls} Nexus call(s) · {runInfo.input_tokens} input / {runInfo.output_tokens} output tokens
-               {runInfo.injections_neutralised ? ` · ${runInfo.injections_neutralised} instruction-like phrase(s) quarantined` : ''}</>}
-        </div>
-      )}
-
-      {/* Summary */}
-      {anomalies.length > 0 && (
-        <div className="grid grid-cols-3 gap-4">
-          {[
-            { label: 'Anomalies Flagged', value: flagged.length, sub: 'computed by code' },
-            { label: 'Avoidable Consumption', value: excessLabel, sub: 'excess over baseline' },
-            { label: 'Estimated Cost', value: `₹${totalCost.toFixed(0)}`, sub: 'tariff × excess' },
-          ].map(({ label, value, sub }) => (
-            <div key={label} className="card text-center">
-              <div className="text-3xl font-bold text-gray-900">{value}</div>
-              <div className="text-sm font-medium text-gray-600 mt-1">{label}</div>
-              <div className="text-xs text-gray-400">{sub}</div>
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-lg border text-xs ${
+            runInfo.ai_errors?.length
+              ? 'border-[#FBBF24]/40 bg-[#FBBF24]/10 text-[#FBBF24]'
+              : 'border-[#38BDF8]/35 bg-[#38BDF8]/10 text-[var(--rl-text)]'
+          }`}
+        >
+          {runInfo.ai_errors?.length ? (
+            <div className="flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 mt-0.5 flex-shrink-0" />
+              <span>
+                AI explanation unavailable ({runInfo.ai_errors[0]}). Deterministic code figures below remain valid; causes require manual review.
+              </span>
             </div>
-          ))}
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#38BDF8]">
+                <CheckCircle2 className="w-4 h-4" /> Nexus Batched Execution
+              </span>
+              <span className="font-mono text-[var(--rl-muted)]">
+                {runInfo.llm_calls} LLM call(s) · {runInfo.input_tokens} in / {runInfo.output_tokens} out tokens
+              </span>
+              {runInfo.injections_neutralised > 0 && (
+                <span className="rl-badge bg-[#FBBF24]/15 text-[#FBBF24] border-[#FBBF24]/35">
+                  {runInfo.injections_neutralised} instruction phrase(s) quarantined
+                </span>
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Visual Chart (Stretch Goal) */}
-      {anomalies.length > 0 && (
-        <div className="space-y-4">
-          {anomalies.some(a => a.track === 'energy') && (
-            <EnergyChart anomalies={anomalies.filter(a => a.track === 'energy')} thresholdPct={thresholdPct} />
-          )}
-          {anomalies.some(a => a.track === 'water') && (
-            <WaterChart anomalies={anomalies.filter(a => a.track === 'water')} />
-          )}
-        </div>
-      )}
-
-      {/* Anomaly list */}
-      {anomalies.length > 0 && (
-        <div>
-          <h2 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-red-500" />
-            Flagged Anomalies ({flagged.length})
-          </h2>
-          <div className="space-y-3">
-            {flagged.map(a => <AnomalyCard key={a.anomaly_id} anomaly={a} />)}
+      {!uploadId ? (
+        <EmptyState
+          icon={Cpu}
+          title="No meter session loaded"
+          description="Upload a meter CSV and field evidence on Data Ingestion before running AI Investigation."
+          actionLabel="Go to Data Ingestion"
+          actionTo="/"
+        />
+      ) : anomalies.length === 0 && !loading && !workspaceLoading ? (
+        <EmptyState
+          icon={Cpu}
+          title="Ready to investigate"
+          description="Click Run Analysis above to compute shift/daily baselines and run batched Nexus evidence linking."
+        />
+      ) : (
+        <>
+          {/* KPIs */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <KpiCard
+              loading={loading || workspaceLoading}
+              label="Anomalies Flagged"
+              value={anomalies.length}
+              subtext="Computed by code"
+              icon={AlertTriangle}
+              accent="cyan"
+            />
+            <KpiCard
+              loading={loading || workspaceLoading}
+              label="Avoidable Consumption"
+              value={excessLabel}
+              subtext="Excess above baseline"
+              accent="amber"
+            />
+            <KpiCard
+              loading={loading || workspaceLoading}
+              label="Estimated Cost"
+              value={`₹${totalCost.toFixed(0)}`}
+              subtext="Tariff × excess"
+              accent="critical"
+            />
+            <KpiCard
+              loading={loading || workspaceLoading}
+              label="Evidence Linked"
+              value={`${linkedCount}/${anomalies.length}`}
+              subtext="Verified source citations"
+              accent="success"
+            />
           </div>
-        </div>
-      )}
 
-      {anomalies.length > 0 && (
-        <div className="flex justify-end">
-          <button className="btn-primary" onClick={() => navigate('/review')}>
-            Review Actions →
-          </button>
-        </div>
+          {/* Charts */}
+          <div className="space-y-4">
+            {anomalies.some(a => a.track === 'energy') && (
+              <EnergyChart anomalies={anomalies.filter(a => a.track === 'energy')} thresholdPct={thresholdPct} />
+            )}
+            {anomalies.some(a => a.track === 'water') && (
+              <WaterChart anomalies={anomalies.filter(a => a.track === 'water')} />
+            )}
+          </div>
+
+          {/* Anomaly Investigation Cards */}
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-[var(--rl-text)]">
+              Flagged Anomalies ({anomalies.length})
+            </h3>
+            <div className="space-y-3">
+              {anomalies.map(a => (
+                <AnomalyCard key={a.anomaly_id} anomaly={a} defaultExpanded />
+              ))}
+            </div>
+          </section>
+
+          <div className="flex justify-end">
+            <button type="button" className="rl-btn-primary" onClick={() => navigate('/review')}>
+              Review Actions <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </>
       )}
     </div>
   )
 }
-

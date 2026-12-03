@@ -101,3 +101,13 @@ export async function getUsageSummary(sinceId = 0) {
   return data
 }
 
+export async function getUsageRecent(limit = 50) {
+  const { data } = await api.get('/usage/recent', { params: { limit } })
+  return data
+}
+
+export async function getThresholds() {
+  const { data } = await api.get('/config/thresholds')
+  return data
+}
+

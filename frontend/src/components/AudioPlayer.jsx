@@ -53,48 +53,51 @@ export default function AudioPlayer({ audioUrl, title = 'Shift Audio Briefing' }
   }
 
   const formatTime = (secs) => {
-    if (isNaN(secs)) return '0:00'
+    if (!secs || Number.isNaN(secs)) return '0:00'
     const mins = Math.floor(secs / 60)
     const rem = Math.floor(secs % 60)
     return `${mins}:${rem < 10 ? '0' : ''}${rem}`
   }
 
   return (
-    <div className="bg-white rounded-xl border border-blue-200 p-4 shadow-sm space-y-3">
+    <div className="rl-card-elevated space-y-3">
       <audio ref={audioRef} src={audioUrl} preload="metadata" />
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Volume2 className="w-5 h-5 text-blue-600" />
-          <span className="font-semibold text-gray-800 text-sm">{title}</span>
+          <Volume2 className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
+          <span className="font-semibold text-sm text-[var(--rl-text)]">{title}</span>
         </div>
         <a
           href={audioUrl}
           download="shift_briefing.mp3"
-          className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium"
+          className="text-xs text-[#38BDF8] hover:underline flex items-center gap-1 font-medium"
         >
-          <Download className="w-3.5 h-3.5" /> Download MP3
+          <Download className="w-3.5 h-3.5" /> Download Audio
         </a>
       </div>
 
       <div className="flex items-center gap-3">
         <button
+          type="button"
           onClick={togglePlay}
-          className="p-2.5 bg-blue-600 text-white rounded-full hover:bg-blue-700 transition"
-          aria-label={isPlaying ? 'Pause' : 'Play'}
+          className="p-2.5 bg-[#38BDF8] text-[#0B1120] rounded-full hover:bg-[#7DD3FC] transition-colors"
+          aria-label={isPlaying ? 'Pause audio briefing' : 'Play audio briefing'}
         >
           {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
         </button>
 
         <button
+          type="button"
           onClick={handleRestart}
-          className="p-2 text-gray-500 hover:text-gray-700 rounded-full hover:bg-gray-100 transition"
+          className="p-2 text-[var(--rl-muted)] hover:text-[var(--rl-text)] rounded-full hover:bg-[var(--rl-card)] transition-colors"
           title="Restart from beginning"
+          aria-label="Restart audio briefing"
         >
           <RotateCcw className="w-4 h-4" />
         </button>
 
-        <span className="text-xs font-mono text-gray-500 w-10 text-right">
+        <span className="text-xs font-mono text-[var(--rl-muted)] w-10 text-right">
           {formatTime(currentTime)}
         </span>
 
@@ -104,14 +107,14 @@ export default function AudioPlayer({ audioUrl, title = 'Shift Audio Briefing' }
           max={duration || 100}
           value={currentTime}
           onChange={handleSeek}
-          className="flex-1 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+          aria-label="Seek briefing audio"
+          className="flex-1 h-1.5 bg-[var(--rl-border)] rounded-lg appearance-none cursor-pointer accent-[#38BDF8]"
         />
 
-        <span className="text-xs font-mono text-gray-500 w-10">
+        <span className="text-xs font-mono text-[var(--rl-muted)] w-10">
           {formatTime(duration)}
         </span>
       </div>
     </div>
   )
 }
-

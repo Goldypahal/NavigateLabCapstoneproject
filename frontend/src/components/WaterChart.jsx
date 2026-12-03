@@ -8,61 +8,72 @@ import {
   CartesianGrid,
   Tooltip,
   Legend,
-  ReferenceLine
+  ReferenceLine,
 } from 'recharts'
 
-export default function WaterChart({ anomalies = [] }) {
+const TOOLTIP_STYLE = {
+  backgroundColor: '#151F30',
+  border: '1px solid #293548',
+  borderRadius: '8px',
+  color: '#F8FAFC',
+  fontSize: '12px',
+}
+
+export default function WaterChart({ anomalies = [], thresholdKl = 5.0 }) {
   if (!anomalies || anomalies.length === 0) {
     return (
-      <div className="card text-center text-gray-400 py-12">
-        No water balance data available to plot.
+      <div className="rl-card text-center py-10 text-sm text-[var(--rl-muted)]">
+        No flagged water balance anomalies in this upload to plot.
       </div>
     )
   }
 
-  const data = anomalies.map(a => {
-    const dateLabel = a.timestamp ? a.timestamp.split('T')[0] : a.anomaly_id
-    return {
-      name: dateLabel,
-      intake: a.actual_value,
-      baseline: a.baseline_value,
-      unaccounted: a.excess_value,
-      conflict: a.cause_status === 'conflicting'
-    }
-  }).reverse()
+  const data = [...anomalies]
+    .sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
+    .map(a => ({
+      name: a.timestamp ? a.timestamp.split('T')[0] : a.anomaly_id,
+      unaccounted: Number((a.actual_value || 0).toFixed(1)),
+      baseline: Number((a.baseline_value || 0).toFixed(1)),
+      excess: Number((a.excess_value || 0).toFixed(1)),
+    }))
 
   return (
-    <div className="card space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="font-semibold text-gray-800">Water Balance & Unaccounted Volume</h3>
-        <span className="text-xs text-gray-500">Unit: kL per day</span>
+    <div className="rl-card space-y-3 border-t-2 border-t-[#2DD4BF]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-[var(--rl-text)]">
+            Water Balance & Unaccounted Loss Events
+          </h3>
+          <p className="text-xs text-[var(--rl-muted)]">
+            Unaccounted = Intake − Process − Discharge (kL) · Negative values indicate metering conflicts
+          </p>
+        </div>
+        <span className="rl-badge bg-[#2DD4BF]/15 text-[#2DD4BF] border-[#2DD4BF]/35 font-mono">
+          {thresholdKl} kL/day hurdle
+        </span>
       </div>
 
-      <div className="h-72 w-full">
+      <div className="h-72 w-full" role="img" aria-label="Water unaccounted versus excess loss bar chart">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 10, right: 20, bottom: 20, left: 10 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-            <XAxis dataKey="name" tick={{ fontSize: 11 }} angle={-15} textAnchor="end" />
-            <YAxis tick={{ fontSize: 11 }} />
-            <Tooltip
-              formatter={(val, name) => {
-                if (name === 'intake') return [`${Number(val).toFixed(1)} kL`, 'Intake / Unaccounted']
-                if (name === 'baseline') return [`${Number(val).toFixed(1)} kL`, 'Baseline Loss']
-                if (name === 'unaccounted') return [`${Number(val).toFixed(1)} kL`, 'Excess Unaccounted Loss']
-                return [val, name]
-              }}
+          <BarChart data={data} margin={{ top: 10, right: 16, bottom: 8, left: 4 }} barGap={4}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#293548" vertical={false} />
+            <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#94A3B8' }} stroke="#293548" />
+            <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} stroke="#293548" unit=" kL" width={68} />
+            <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v, n) => [`${v} kL`, n]} />
+            <Legend verticalAlign="top" height={32} wrapperStyle={{ fontSize: '12px', color: '#94A3B8' }} />
+            <ReferenceLine y={0} stroke="#475569" />
+            <ReferenceLine
+              y={thresholdKl}
+              stroke="#F87171"
+              strokeDasharray="4 4"
+              label={{ value: `${thresholdKl} kL/d threshold`, fill: '#F87171', fontSize: 10, position: 'insideTopRight' }}
             />
-            <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: 12 }} />
-            <ReferenceLine y={5.0} stroke="#ef4444" strokeDasharray="3 3" label={{ value: '5 kL/d Threshold', fill: '#ef4444', fontSize: 10 }} />
-            <Bar dataKey="intake" name="Measured Loss (kL)" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="unaccounted" name="Excess Unaccounted (kL)" fill="#f97316" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="baseline" name="Normal Baseline Loss (kL/d)" fill="#64748B" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="unaccounted" name="Daily Unaccounted (kL/d)" fill="#2DD4BF" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="excess" name="Total Run Loss (kL)" fill="#38BDF8" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
-      <p className="text-xs text-gray-400">
-        Balance calculated as Intake − Process Use − Discharge in code. Bars crossing red line trigger investigation.
-      </p>
     </div>
   )
 }
-
