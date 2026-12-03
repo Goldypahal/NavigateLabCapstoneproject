@@ -76,6 +76,31 @@ def _image_mime(data: bytes) -> str:
     return "image/jpeg"
 
 
+def _normalize_vision_image(image_bytes: bytes, max_dim: int = 1280, max_bytes: int = 500_000) -> bytes:
+    """
+    Downscale oversized phone/WhatsApp photos and fix EXIF rotation so Bedrock/Nexus
+    vision endpoints do not reject high-resolution images with HTTP 400 validation_error.
+    Falls back to original bytes for tiny synthetic test payloads.
+    """
+    try:
+        import io
+        from PIL import Image, ImageOps
+
+        with Image.open(io.BytesIO(image_bytes)) as im:
+            w, h = im.size
+            if max(w, h) <= max_dim and len(image_bytes) <= max_bytes and im.mode in ("RGB", "L"):
+                return image_bytes
+            im = ImageOps.exif_transpose(im)
+            if im.mode != "RGB":
+                im = im.convert("RGB")
+            im.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            im.save(out, format="JPEG", quality=85, optimize=True)
+            return out.getvalue()
+    except Exception:
+        return image_bytes
+
+
 def _audio_name(data: bytes) -> tuple[str, str]:
     if data[:4] == b"RIFF":
         return "voice_note.wav", "audio/wav"
@@ -269,7 +294,8 @@ def extract_sheet_vision(image_bytes: bytes, task_hint: str = "inspection_sheet"
         "Return ONLY valid JSON, no prose."
     )
 
-    b64 = base64.b64encode(image_bytes).decode()
+    send_bytes = _normalize_vision_image(image_bytes)
+    b64 = base64.b64encode(send_bytes).decode()
     payload = {
         "model": settings.NEXUS_VISION_MODEL,
         "messages": [
@@ -278,7 +304,7 @@ def extract_sheet_vision(image_bytes: bytes, task_hint: str = "inspection_sheet"
                 "role": "user",
                 "content": [
                     {"type": "text", "text": f"Extract all fields from this {task_hint.replace('_', ' ')}:"},
-                    {"type": "image_url", "image_url": {"url": f"data:{_image_mime(image_bytes)};base64,{b64}"}},
+                    {"type": "image_url", "image_url": {"url": f"data:{_image_mime(send_bytes)};base64,{b64}"}},
                 ],
             },
         ],
