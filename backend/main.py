@@ -43,7 +43,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     # FRONTEND_URL may hold several comma-separated origins (e.g. local + deployed)
-    allow_origins=[o.strip() for o in settings.FRONTEND_URL.split(",") if o.strip()]
+    allow_origins=[o.strip().rstrip("/") for o in settings.FRONTEND_URL.split(",") if o.strip()]
     + ["http://localhost:5173", "http://localhost:3000"],
     allow_credentials=True,
     allow_methods=["*"],

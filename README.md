@@ -9,8 +9,8 @@
 
 | | Link |
 |---|---|
-| Live app | `<Vercel URL>` |
-| Backend API / docs | `<Render URL>` · `<Render URL>/docs` |
+| Live app | https://navigate-lab-capstoneproject.vercel.app |
+| Backend API / docs | https://resourcelens-api.onrender.com · https://resourcelens-api.onrender.com/docs |
 | Demo video (≤ 3 min) | `<URL>` |
 | LinkedIn post | `<URL>` |
 | One-page write-up | [project-writeup.pdf](project-writeup.pdf) |

@@ -16,7 +16,7 @@ TEAM = {
     "institution": "Chandigarh University - AIT/CSE  |  Navigate Labs Capstone",
 }
 LINKS = {
-    "Live app": "<https://...vercel.app>",
+    "Live app": "https://navigate-lab-capstoneproject.vercel.app",
     "GitHub": "https://github.com/Goldypahal/NavigateLabCapstoneproject",
     "Demo video": "<https://...>",
 }

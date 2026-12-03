@@ -1,8 +1,9 @@
 import axios from 'axios'
 
 // In development Vite proxies /api to the backend. In production set VITE_API_URL,
-// e.g. https://resourcelens-api.onrender.com/api
-export const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
+// e.g. https://resourcelens-api.onrender.com/api (auto-appends /api if omitted)
+const _rawApiUrl = (import.meta.env.VITE_API_URL || '/api').trim().replace(/\/+$/, '')
+export const API_BASE = _rawApiUrl.endsWith('/api') ? _rawApiUrl : `${_rawApiUrl}/api`
 
 const api = axios.create({
   baseURL: API_BASE,
